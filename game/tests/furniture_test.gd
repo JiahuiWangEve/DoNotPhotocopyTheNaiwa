@@ -251,6 +251,135 @@ func _check_roam_visit() -> void:
 	stage._visit_prop(0)
 	_check(stage._visitor_slot(pets[0])==0 and stage._visitor_slot(pets[1])==1 and pets[1].use_time>0.,"second desk uses nearest free pet")
 
+func _drag_prop(index:int, to:Vector2) -> void:
+	var offset:=Vector2(7.,-10.)
+	var p:Vector2=stage._prop_boxes[index].get_center()+offset
+	_button(p,true,true)
+	_check(stage.drag_prop_index==index,"2D drag began")
+	_motion(to+offset)
+	_button(to+offset,false)
+	_check(stage.drag_prop_index==-1,"2D drag released")
+
+func _check_desktop_layouts() -> void:
+	stage.reset_session()
+	stage.configure(1440,900,"zh",false,false,0,0.,true)
+	var positions:Dictionary={}
+	stage.set_furniture_layout(positions)
+	stage.sync_cast([9,2],[7,7])
+	var first:Vector2=stage._prop_boxes[0].get_center()
+	var second:Vector2=stage._prop_boxes[1].get_center()
+	_drag_prop(0,Vector2(first.x,270.))
+	_check(stage._prop_boxes[0].get_center().distance_to(Vector2(first.x,270.))<.01,"purely vertical drag without center jump")
+	_check(stage._prop_boxes[1].get_center()==second and stage._buddies[0].prop==-1,"other desk stationary, no click")
+	_drag_prop(1,Vector2(first.x,540.))
+	_check(stage._prop_boxes[1].get_center().distance_to(Vector2(first.x,540.))<.01,"same column allowed")
+	_check(positions["7"] is Array and positions["7:1"] is Array,"independent 2D positions")
+	_check(absf(positions["7"][1]-.3)<.001 and absf(positions["7:1"][1]-.6)<.001,"saved normalized Y")
+	var p0:Vector2=stage._prop_rect(0).get_center()
+	var p1:Vector2=stage._prop_rect(1).get_center()
+	_check(absf(p1.y-p0.y-270.)<.01,"rendered rectangles match two floors")
+	for j in 2:
+		var pet=stage._buddies[j]
+		pet.floor_y=stage._prop_floor(j)+50.
+		pet.goal_y=pet.floor_y
+		_place(pet,stage._work_x(pet,j))
+		stage._visit_prop(j)
+		_check(stage._visitor_slot(pet)==j,"nearest visitor in same column")
+		for tick in 40:stage._simulate(1./60.,1./60.)
+		_check(pet.use_time>0. and absf(pet.floor_y-stage._prop_rect(j).end.y)<.01,"desk visitor at exact moved floor")
+	_drag_prop(1,Vector2(first.x,290.))
+	_clearance()
+	_check(stage._buddies[1].prop==-1 and stage._buddies[0].use_time>0.,"cancel only moved instance")
+	_drag_prop(1,Vector2(first.x,540.))
+	var saved:Dictionary=positions.duplicate(true)
+	stage.configure(1920,1200,"zh",false,false,0,0.,true)
+	for j in 2:
+		var here:Vector2=stage._prop_boxes[j].get_center()
+		_check(here.distance_to(Vector2(first.x,270.*(j+1))*4./3.)<.1,"roam scales both axes")
+	_check(positions==saved,"zoom did not rewrite preferred coordinates")
+	stage.set_furniture_layout({"7":.25,"7:1":.75})
+	stage.configure(864,200,"zh",false,false,0,0.)
+	stage.sync_cast([9,2],[7,7])
+	_check(stage._prop_boxes[0].get_center().x<250. and stage._prop_boxes[1].get_center().x>500.,"independent strip layout")
+	_drag_prop(1,Vector2(675,170))
+	_check(positions==saved,"one layout cannot edit another")
+	stage.set_furniture_layout(JSON.parse_string(JSON.stringify(positions)))
+	stage.configure(1440,900,"zh",false,false,0,0.,true)
+	stage.sync_cast([9,2],[7,7])
+	_check(stage._prop_boxes[0].get_center().distance_to(Vector2(first.x,270.))<.01,"roam restored after switching layout")
+	var actor=stage._buddies[0]
+	stage._visit_prop(1,actor)
+	stage.set_furniture_layout({})
+	stage.sync_cast([9,2],[7,7])
+	_check(actor.prop==-1 and actor.use_time==0. and stage._prop_boxes[0].position.y>700.,"identical placed list rebinds clean")
+	stage.set_furniture_layout({"7":.5})
+	stage.sync_cast([9,2],[7])
+	_check(absf(stage._prop_boxes[0].position.x-(1440.-106.-128.)*.5)<.01 and stage._prop_boxes[0].position.y>700.,"legacy roam position")
+	stage.set_furniture_layout({})
+	stage.dock_block=Rect2(1341,752,92,136)
+	stage.sync_cast([9],[8])
+	_drag_prop(0,Vector2(1370.,200.))
+	_check(stage._prop_boxes[0].get_center().distance_to(Vector2(1370.,200.))<.01,"full right area above dock")
+	_drag_prop(0,Vector2(1430.,890.))
+	_check(not stage._prop_boxes[0].intersects(stage.dock_block),"furniture avoids dock")
+	var walker=stage._buddies[0]
+	walker.floor_y=780.
+	walker.goal_y=830.
+	_place(walker,1325.)
+	stage._simulate(1./60.,1./60.)
+	_check(not walker.box.intersects(stage.dock_block),"walker stays visible by dock")
+	stage.dock_block=Rect2()
+
+func _check_elevated_visits() -> void:
+	for id in 12:
+		stage.reset_session()
+		stage.configure(1440,900,"zh",false,false,0,0.,true)
+		stage.set_furniture_layout({str(id):[.35,.45]})
+		stage.sync_cast([9],[id])
+		var item:Rect2=stage._prop_boxes[0]
+		var p:Vector2=item.get_center()
+		var b=stage._buddies[0]
+		_check(p.distance_to(Vector2(504,405))<.1 and stage._prop_at(p)==0,"moved prop hit %d"%id)
+		_check(stage._prop_rect(0).get_center().distance_to(p)<10.,"render prop at moved height %d"%id)
+		b.floor_y=650.
+		_place(b,p.x+65.)
+		stage._visit_prop(0)
+		var frames:=0
+		while b.use_time<=0. and frames<180:
+			stage._simulate(1./60.,1./60.)
+			frames+=1
+		_check(b.use_time>0. and absf(b.floor_y-stage._prop_floor(0))<.01,"visitor stands on moved floor %d"%id)
+		_check(absf(b.box.get_center().y-p.y)<95.,"pose follows moved floor %d"%id)
+		if id==6:
+			_check(stage._seat_index(b)==0 and absf(b.box.end.y-stage._lip(0))<.1,"box lip occludes only seated guest")
+		stage._tick_visit(b,10.)
+		_check(absf(b.floor_y-stage._prop_floor(0))<.01,"visitor stays nearby after use %d"%id)
+
+func _check_desktop_edges() -> void:
+	stage.reset_session()
+	stage.configure(864,710,"zh",false,false,0,0.,true)
+	stage.dock_block=Rect2(765,562,92,136)
+	var prefs:Dictionary={}
+	for key in stage._prop_keys([0,1,2,5,6,7,7,8]):prefs[key]=[1.,1.]
+	stage.set_furniture_layout(prefs)
+	stage.sync_cast([0],[0,1,2,5,6,7,7,8])
+	_clearance()
+	for r in stage._prop_boxes:
+		_check(not r.intersects(stage.dock_block) and r.position.y>=0. and r.end.y<=stage._height+1.,"dense corner recovers after resize")
+	stage.set_furniture_layout({"7":[.5,0.]})
+	stage.sync_cast([0],[7])
+	var b=stage._buddies[0]
+	b.floor_y=250.
+	_place(b,stage._work_x(b,0))
+	stage._visit_prop(0)
+	for tick in 180:
+		stage._simulate(1./60.,1./60.)
+		if b.use_time>0.:break
+	_check(b.use_time>0. and absf(b.floor_y-stage._prop_floor(0))<.1,"visitor reaches screen-top desk")
+	stage.sync_cast([0,1],[7,8])
+	_check(b.use_time>0. and absf(b.floor_y-stage._prop_floor(0))<.1,"adding a pet keeps the visitor at the screen-top desk")
+	stage.dock_block=Rect2()
+
 func _check_desk() -> void:
 	stage.reset_session()
 	stage.configure(1500,200,"zh",false,false,0,0.)
@@ -418,7 +547,10 @@ func _run() -> void:
 	_check_effects()
 	_check_copies()
 	_check_roam_visit()
+	_check_desktop_layouts()
+	_check_elevated_visits()
+	_check_desktop_edges()
 	_check_desk()
-	print("FURNITURE TEST: drag, relative saving, visitor pass-through, recovery, repeat placements, radius, shared desk outcomes. Failures: ", failures)
+	print("FURNITURE TEST: 2D placement, layout isolation, visitor pass-through, recovery, repeat placements, radius, shared desk outcomes. Failures: ", failures)
 	stage.free()
 	quit(1 if failures else 0)

@@ -28,6 +28,9 @@ var tray_front := false
 var profile := "user://"
 var profile_dir := ""
 var last_mask := PackedVector2Array()
+var previous_bounds:Array[Rect2]=[]
+var older_bounds:Array[Rect2]=[]
+var mask_canvas:=Vector2i.ZERO
 var icon_refresh := 0.
 var icon_watch := false
 var screen_refresh := 0.
@@ -76,7 +79,7 @@ func _ready():
 	stage.expressions = atlas.expressions
 	if not cfg.get("furniture_positions") is Dictionary:
 		cfg.furniture_positions = {}
-	stage.furniture_positions = cfg.furniture_positions
+	stage.set_furniture_layout(cfg.furniture_positions)
 	stage.furniture_moved.connect(_save_layout)
 	stage.setup(atlas.pets,atlas.props,atlas.printer,ui_font)
 	model.printed.connect(_printed)
@@ -131,7 +134,7 @@ func _window_layer():
 	# The tray can temporarily bring the controls forward. Folding them
 	# restores the player's desktop layer without changing the saved choice.
 	var behind:bool=cfg.behind and not tray_front
-	get_window().always_on_top=not behind
+	if get_window().always_on_top==behind:get_window().always_on_top=not behind
 	if behind:_touch_file("desktop.flag")
 	else:_remove("desktop.flag")
 
@@ -193,7 +196,7 @@ func _icon_mode():
 		icon_watch=wanted
 		if wanted: _touch_file("roam.flag")
 		else: _remove("roam.flag")
-	stage.roam_icons.clear()
+	if not wanted:stage.roam_icons.clear()
 	icon_refresh=0.
 
 static func _icon_rects(lines:String, screen:Rect2i, canvas:Vector2i)->Array[Rect2]:
@@ -203,6 +206,7 @@ static func _icon_rects(lines:String, screen:Rect2i, canvas:Vector2i)->Array[Rec
 	for line in lines.split("\n",false):
 		var parts:=line.strip_edges().split(" ",false)
 		if parts.size()!=4: continue
+		if not (parts[0].is_valid_int() and parts[1].is_valid_int() and parts[2].is_valid_int() and parts[3].is_valid_int()):continue
 		var rect:=Rect2i(int(parts[0]),int(parts[1]),int(parts[2]),int(parts[3]))
 		if rect.has_area() and screen.intersects(rect):
 			result.append(Rect2(Vector2(rect.position-screen.position)*ratio,Vector2(rect.size)*ratio))
@@ -213,14 +217,17 @@ func _poll_icons():
 		tray_pid=-1
 		_icon_mode()
 		return
+	var win:=get_window()
+	if win.mode==Window.MODE_MINIMIZED or win.size.x<=0 or win.size.y<=0:return
 	var file:=FileAccess.open(profile+"icons.txt",FileAccess.READ)
 	if file==null:
-		stage.roam_icons.clear()
+		if not FileAccess.file_exists(profile+"icons.txt"):stage.roam_icons.clear()
 		return
 	var data:=file.get_as_text() if file.get_length()<=262144 else ""
 	file.close()
-	var win:=get_window()
-	stage.roam_icons=_icon_rects(data,Rect2i(win.position,win.size),win.content_scale_size)
+	# Show Desktop temporarily moves an iconic window offscreen. The roaming
+	# plane is always anchored to the selected monitor, even during a restore.
+	stage.roam_icons=_icon_rects(data,Rect2i(work_area.position,win.size),win.content_scale_size)
 
 func _messages():
 	if testing or tray_pid<=0: return
@@ -284,6 +291,7 @@ static func _drag_anchor(area:Rect2i,pixels:Vector2i,logical:Vector2i,desk:int,s
 	return anchor
 
 func _layout():
+	var old_area:=work_area
 	cfg.screen=clampi(cfg.screen,0,maxi(0,DisplayServer.get_screen_count()-1))
 	work_area=DisplayServer.screen_get_usable_rect(cfg.screen)
 	if work_area.size.x<100 or work_area.size.y<100: work_area=Rect2i(0,0,1366,768)
@@ -299,17 +307,19 @@ func _layout():
 	var client:Vector2i=fit.pixels
 	if OS.get_name()=="Windows" and client==work_area.size:client.y-=1
 	if win.mode==Window.MODE_MAXIMIZED:win.mode=Window.MODE_WINDOWED
-	win.content_scale_size=fit.logical
-	win.size=client
+	if old_area!=work_area or win.content_scale_size!=fit.logical:stage.roam_icons.clear()
+	if win.content_scale_size!=fit.logical:win.content_scale_size=fit.logical
+	if win.size!=client:win.size=client
 	var placement:=_placement(work_area,get_window().size,fit.logical,desk_width,Vector2(cfg.x,cfg.y))
-	get_window().position=placement.window
+	# The spare pixel belongs below the roaming area, regardless of dock position.
+	var origin:Vector2i=work_area.position if cfg.space==ROAM else placement.window
+	if win.position!=origin:win.position=origin
 	stage.position=Vector2(placement.strip)
 	top=placement.strip.y
 	dock_edge=placement.strip.x+desk_width
 	panel_y=placement.panel_y
 	stage.z_index=0
 	if cfg.space==ROAM:
-		get_window().position=work_area.position
 		stage.position=Vector2.ZERO
 		stage.z_index=-1
 		top=fit.logical.y-200
@@ -624,6 +634,9 @@ func _process(delta):
 # union of overlapping sprite bounds into disjoint strips for ALTERNATE fill.
 func _mask():
 	var regions:Array[Rect2]=[]
+	var win:=get_window()
+	var size_px:=win.size
+	if win.mode==Window.MODE_MINIMIZED or size_px.x<=0 or size_px.y<=0:return
 	# SetWindowRgn clips drawing as well as input. While Windows moves the
 	# window, keep the entire transparent play strip available between frames.
 	if drag_window:
@@ -632,18 +645,35 @@ func _mask():
 		regions=stage.visible_bounds()
 		for i in regions.size():
 			regions[i].position+=stage.position
+	# Changing a Windows region can crop the last frame before the replacement
+	# is presented. Cover both in-flight frames, including rotation and shadows.
+	# Never keep the full capture area once the mouse is released.
+	if drag_window or stage._held!=null or stage.drag_prop_index>=0 or mask_canvas!=size_px:
+		previous_bounds=[]
+		older_bounds=[]
+		mask_canvas=size_px
+	if not drag_window and stage._held==null and stage.drag_prop_index<0:
+		var current:=regions.duplicate()
+		for i in regions.size():
+			if i<previous_bounds.size() and regions[i].grow(32.).intersects(previous_bounds[i]):
+				regions[i]=regions[i].merge(previous_bounds[i])
+			if i<older_bounds.size() and regions[i].grow(48.).intersects(older_bounds[i]):
+				regions[i]=regions[i].merge(older_bounds[i])
+		older_bounds=previous_bounds
+		previous_bounds=current
 	if show_panel: regions.append(Rect2(panel_x+4,panel_y+3,856,507))
 	if not pets_only(): regions.append(dock_rect().grow(6))
 	if not pets_only() and note_time>0 and not notice.is_empty():
 		var span:=minf(width-14,maxf(160,ui_font.get_string_size(notice,HORIZONTAL_ALIGNMENT_LEFT,-1,15).x+44))
 		regions.append(Rect2((width-span)/2,top+1,span,43).grow(2))
-	var size_px:=get_window().size
-	var pixel_ratio:=Vector2(size_px)/Vector2(get_window().content_scale_size)
+	var pixel_ratio:=Vector2(size_px)/Vector2(win.content_scale_size)
 	var ys: Array[int]=[]
 	var rects: Array[Rect2i]=[]
 	for r in regions:
-		var lo:=Vector2i((r.position*pixel_ratio).floor()).max(Vector2i.ZERO)
-		var hi:=Vector2i((r.end*pixel_ratio).ceil()).min(size_px)
+		# Quantize outwards, never inwards. Tiny bobbing motions no longer
+		# rebuild an expensive native region at every subpixel change.
+		var lo:=(Vector2i((r.position*pixel_ratio/8.).floor())*8).max(Vector2i.ZERO)
+		var hi:=(Vector2i((r.end*pixel_ratio/8.).ceil())*8).min(size_px)
 		if hi.x<=lo.x or hi.y<=lo.y:continue
 		if lo.y not in ys:ys.append(lo.y)
 		if hi.y not in ys:ys.append(hi.y)
@@ -821,7 +851,7 @@ func _reset_save():
 	prop_selected=1
 	show_legacy=false
 	stage.reset_session()
-	stage.furniture_positions=cfg.furniture_positions
+	stage.set_furniture_layout(cfg.furniture_positions)
 	_goto(0)
 	_sync_cast()
 	save_time=0.
@@ -890,8 +920,8 @@ func _activate(id:String):
 	elif id.begins_with("pet"):
 		selected=int(id.substr(3))
 	elif id in ["space0","space1","space3"]:
-		cfg.space=int(id.substr(5))
-		cfg.limit=int(cfg.limits[str(cfg.space)])
+		if model.switch_space(int(id.substr(5))):
+			stage.set_furniture_layout(cfg.furniture_positions)
 		_layout()
 		_sync_cast()
 	elif id in ["shop_tools","shop_props","shop_traits","family_traits"]:
@@ -985,7 +1015,8 @@ func _activate(id:String):
 				if testing or (tray_pid>0 and OS.is_process_running(tray_pid)):
 					cfg.behind=not cfg.behind
 					tray_front=false
-					_window_layer()
+					_window_layer.call_deferred()
+					icon_refresh=0.
 				else:toast(tx("请将 MilkyDesk.exe 放在游戏目录后重启。","Restore MilkyDesk.exe next to the game and restart."))
 			"hide","hidetray":
 				if desk_ready: _touch_file("hide.req")
@@ -1133,8 +1164,11 @@ func _verify():
 	d.lang="zh"
 	cfg.cast=[0,2,6,1,9,11,5,16,15,7]
 	cfg.cast_traits=[]
-	d.placed=[7,8,7,8]
 	_activate("space3")
+	d.placed=[7,8,7,8]
+	cfg.furniture_positions.merge({"7":[.24,.27],"8":[.32,.82],"7:1":[.77,.51],"8:1":[.91,.82]},true)
+	stage.set_furniture_layout(cfg.furniture_positions)
+	_sync_cast()
 	await get_tree().process_frame
 	if pictures:
 		await RenderingServer.frame_post_draw

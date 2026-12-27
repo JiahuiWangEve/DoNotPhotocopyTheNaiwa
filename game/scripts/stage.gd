@@ -201,13 +201,13 @@ var _ready_for_stage := false
 var _buddies: Array[Buddy] = []
 var _furniture: Array[int] = []
 var _prop_boxes: Array[Rect2] = []
-## Keys are ID, ID:1, ID:2, ... so old positions remain valid. Values are fractions of
-## the available horizontal travel (0 = flush left, 1 = against the dock).
+## Keys are ID, ID:1, ID:2, ... . Strips save horizontal travel; desktop
+## furniture saves its center as [x / screen width, y / screen height].
 var furniture_positions: Dictionary = {}
 var drag_prop_index := -1
 var drag_prop_active := false
-var _prop_press_x := 0.0
-var _prop_grab_x := 0.0
+var _prop_press := Vector2.ZERO
+var _prop_grab := Vector2.ZERO
 var _prop_moved_ms := 0
 var _puffs: Array[Dictionary] = []
 var _clock := 0.0
@@ -316,15 +316,25 @@ func reset_session() -> void:
 	_cancel_prop_drag()
 	_pressed_prop = -1
 	_prop_time = 0.0
-	_prop_press_x = 0.0
-	_prop_grab_x = 0.0
-	_prop_moved_ms = 0
 	_furniture.clear()
 	_prop_boxes.clear()
 	furniture_positions = {}
 	partner_id = -1
 	drop_slot = 0
 	_quiet = false
+	queue_redraw()
+
+
+func set_furniture_layout(positions:Dictionary) -> void:
+	# Layout changes must not transfer a visitor (or an old rectangle) to a
+	# different instance of the same kind, even for two equal placed arrays.
+	_cancel_prop_drag()
+	_pressed_prop=-1
+	_prop_time=0.
+	for i in _furniture.size(): _leave_prop(i)
+	_prop_boxes.clear()
+	_furniture.clear()
+	furniture_positions=positions
 	queue_redraw()
 
 
@@ -411,6 +421,7 @@ func sync_cast(ids: Array, placed: Array, traits: Array=[]) -> void:
 			var old_index := previous_slots[i]
 			if old_index >= 0 and old_index < old_boxes.size():
 				_prop_boxes[i].position.x = old_boxes[old_index].get_center().x - _prop_boxes[i].size.x * 0.5
+				if _roam: _prop_boxes[i].position.y = old_boxes[old_index].get_center().y - _prop_boxes[i].size.y * 0.5
 		_fit_props()
 		for b in _buddies:
 			if b.prop < 0:
@@ -418,7 +429,7 @@ func sync_cast(ids: Array, placed: Array, traits: Array=[]) -> void:
 			var j := _visitor_slot(b)
 			if j < 0: continue
 			var old_index := previous_slots[j]
-			if old_index >= 0 and old_index < old_boxes.size() and absf(_prop_boxes[j].get_center().x - old_boxes[old_index].get_center().x) > 3.0:
+			if old_index >= 0 and old_index < old_boxes.size() and _prop_boxes[j].get_center().distance_to(old_boxes[old_index].get_center()) > 3.0:
 				_leave_prop(j)
 	queue_redraw()
 
@@ -428,8 +439,8 @@ func _layout() -> void:
 	var old_boxes := _prop_boxes.duplicate()
 	var changed_height:=not is_equal_approx(_height-5.,_ground)
 	_ground = _height - 5.0
-	# Only the 92 px dock and its margins occupy the right edge now.
-	_right = _width - 106.
+	# The floating dock occupies just the lower corner in desktop mode.
+	_right = _width if _roam else _width - 106.
 	_prop_boxes.clear()
 	# The initial layout is a seating plan, never a command to return to a seat.
 	var known: Array[Buddy] = []
@@ -468,10 +479,10 @@ func _layout() -> void:
 	var x := gap * 0.5
 	var actor_idx := 0
 	var prop_idx := 0
-	var side := minf(128.0 * factor, _right / maxi(pcount, 1) - 3.0)
+	var side := 128. if _roam else minf(128.0 * factor, _right / maxi(pcount, 1) - 3.0)
 	if separate:
 		for i in pcount:
-			var px:=_right*(i+.5)/pcount-side*.5
+			var px:=(_width-106. if _roam else _right)*(i+.5)/pcount-side*.5
 			_prop_boxes.append(Rect2(px,_ground-side*.955,side,side))
 		prop_idx=pcount
 	for slot in slots:
@@ -488,8 +499,11 @@ func _layout() -> void:
 				if b.floor_y<0.:
 					b.floor_y=lerpf(_top_edge(b),_ground,.16+.72*fposmod(.19+actor_idx*.618034,1.))
 					b.goal_y=b.floor_y
-				b.floor_y=clampf(b.floor_y,_top_edge(b),_ground)
-				b.goal_y=clampf(b.goal_y,_top_edge(b),_ground)
+				# The walking margin includes jump clearance. A visitor can
+				# stand closer to the top while using an elevated prop.
+				if resized or b.prop<0:
+					b.floor_y=clampf(b.floor_y,_top_edge(b),_ground)
+					b.goal_y=clampf(b.goal_y,_top_edge(b),_ground)
 			else:
 				b.floor_y=_ground
 				b.goal_y=_ground
@@ -501,6 +515,7 @@ func _layout() -> void:
 				b.target = b.x
 				if resized:
 					b.prop = -1
+					b.prop_slot = -1
 					b.use_time = 0.0
 					b.roll = 0.0
 			x += b.size.x + gap
@@ -590,8 +605,12 @@ func visible_bounds() -> Array[Rect2]:
 		var margin:=7.0 if b.motion>0 or b.celebrating>0 else 3.0
 		if b.mood.mode in ["angry","happy"] and not _quiet: margin=23.
 		if b.icon!="" or b.mirror or b.sleep or b.id in [14,17] or _focus_glow(b)>0:margin=25.0
-		result.append(b.box.grow(margin))
-		result.append(Rect2(b.x-b.size.x*0.58,_floor_y(b)-8,b.size.x*1.16,15))
+		# Rolling poses have an opaque contour for support and a wider
+		# transformed quad for drawing. Keep both inside the window region.
+		var painted:=b.box.merge(b.collider) if b.collider.has_area() else b.box
+		result.append(painted.grow(margin))
+		var shadow_width:=maxf(b.size.x,_art_size(b).x)
+		result.append(Rect2(b.center.x-shadow_width*.62,_floor_y(b)-8,shadow_width*1.24,15))
 		if b.message_time>0:
 			var tw:=_font.get_string_size(b.message,HORIZONTAL_ALIGNMENT_LEFT,-1,13).x+32
 			var bx:=clampf(b.center.x-tw*0.5,0,_right-tw)
@@ -769,7 +788,85 @@ func _prop_keys(props:Array) -> Array[String]:
 	return keys
 
 
+func _prop_floor(i:int) -> float:
+	if not _roam:return _ground
+	var box:=_prop_boxes[i]
+	return box.position.y+box.size.y*.955
+
+
+func _prop_obstacles() -> Array[Rect2]:
+	# Keep the corner free even if the player starts a timer after placement.
+	var blocked:Array[Rect2]=[Rect2(_width-106.,_height-156.,106.,156.)]
+	return blocked
+
+
+func _free_position(i:int, wanted:Vector2, occupied:Array[Rect2]) -> Vector2:
+	# The closest free rectangle has either the requested coordinate or an
+	# obstacle edge on each axis. At most eight objects can be placed.
+	var size:=_prop_boxes[i].size
+	var low:=Vector2(0.,8.)
+	# Leave room above raised seats so even the tallest guest can use them.
+	if _furniture[i] in [0,1,2]:low.y=40. if _furniture[i]!=1 else 64.
+	var high:=Vector2(_width-size.x,_ground-size.y*.955).max(low)
+	if _furniture[i]==7:
+		# The operator stands to the right of the CRT, past its keyboard.
+		high.x=maxf(0.,high.x-52.)
+		occupied=occupied.duplicate()
+		occupied[0]=occupied[0].grow_individual(52.,0.,0.,0.)
+	var desired:=wanted.clamp(low,high)
+	var xs:Array[float]=[desired.x]
+	var ys:Array[float]=[desired.y]
+	var best:=desired
+	var distance:=INF
+	for box in occupied:
+		xs.append(clampf(box.position.x-size.x-2.,low.x,high.x))
+		xs.append(clampf(box.end.x+2.,low.x,high.x))
+		ys.append(clampf(box.position.y-size.y-2.,low.y,high.y))
+		ys.append(clampf(box.end.y+2.,low.y,high.y))
+	for x in xs:
+		for y in ys:
+			var candidate:=Vector2(x,y)
+			var score:=candidate.distance_squared_to(desired)
+			if score>=distance:continue
+			var free:=true
+			var bounds:=Rect2(candidate,size).grow(1.)
+			for box in occupied:
+				if bounds.intersects(box):
+					free=false
+					break
+			if not free:continue
+			if score==0.:return candidate
+			distance=score
+			best=candidate
+	return best
+
+
+func _fit_desktop_props() -> void:
+	var occupied:=_prop_obstacles()
+	var keys:=_prop_keys(_furniture)
+	# Fit saved copies first. A newly added item cannot evict a placed one.
+	for saved in [true,false]:
+		for i in _prop_boxes.size():
+			var value:Variant=furniture_positions.get(keys[i])
+			if (value!=null)!=saved:continue
+			var rect:=_prop_boxes[i]
+			var wanted:=rect.position
+			if value is Array and value.size()==2 and typeof(value[0]) in [TYPE_FLOAT,TYPE_INT] and typeof(value[1]) in [TYPE_FLOAT,TYPE_INT]:
+				var relative:=Vector2(value[0],value[1])
+				if relative.is_finite():
+					wanted=relative*Vector2(_width,_height)-rect.size*.5
+			elif typeof(value) in [TYPE_FLOAT,TYPE_INT] and is_finite(float(value)):
+				# 1.8.0 used a single horizontal fraction and reserved a right strip.
+				wanted.x=clampf(float(value),0.,1.)*maxf(0.,_width-106.-rect.size.x)
+				wanted.y=_ground-rect.size.y*.955
+			_prop_boxes[i].position=_free_position(i,wanted,occupied)
+			occupied.append(_prop_boxes[i])
+
+
 func _fit_props() -> void:
+	if _roam:
+		_fit_desktop_props()
+		return
 	# Refit a saved arrangement to the current monitor without overwriting the
 	# preferred fractions. Returning to a wider desktop restores the old spacing.
 	var order: Array[int] = []
@@ -811,23 +908,37 @@ func _leave_prop(i: int) -> void:
 func _cancel_prop_drag() -> void:
 	drag_prop_index = -1
 	drag_prop_active = false
+	_prop_press=Vector2.ZERO
+	_prop_grab=Vector2.ZERO
+	_prop_moved_ms=0
 
 
-func _move_prop(mouse_x: float) -> void:
+func _move_prop(mouse:Vector2) -> void:
 	var i := drag_prop_index
 	if i < 0 or i >= _prop_boxes.size():
 		_cancel_prop_drag()
 		return
 	if not drag_prop_active:
-		if absf(mouse_x - _prop_press_x) < 5.0:
+		var distance:=mouse.distance_to(_prop_press) if _roam else absf(mouse.x-_prop_press.x)
+		if distance < 5.0:
 			return
 		drag_prop_active = true
 		_prop_time = 0.0
 		_leave_prop(i)
 	_prop_moved_ms = Time.get_ticks_msec()
+	var keys:=_prop_keys(_furniture)
+	if _roam:
+		var blocked:=_prop_obstacles()
+		for j in _prop_boxes.size():
+			if j!=i:blocked.append(_prop_boxes[j])
+		_prop_boxes[i].position=_free_position(i,mouse-_prop_grab,blocked)
+		var center:=_prop_boxes[i].get_center()/Vector2(_width,_height)
+		furniture_positions[keys[i]]=[center.x,center.y]
+		queue_redraw()
+		return
 	var size := _prop_boxes[i].size.x
 	var span := maxf(0.0, _right - size)
-	var wanted := clampf(mouse_x - _prop_grab_x, 0.0, span)
+	var wanted := clampf(mouse.x - _prop_grab.x, 0.0, span)
 	# Project onto the nearest free interval, preserving the grabbed point.
 	var occupied: Array[Rect2] = []
 	for j in _prop_boxes.size():
@@ -846,7 +957,6 @@ func _move_prop(mouse_x: float) -> void:
 			low = occupied[j].end.x + 2.0
 	# A full row may have no second free interval. Drag across the centre
 	# of another item to exchange their slots, including both saved positions.
-	var keys:=_prop_keys(_furniture)
 	if _prop_boxes.size()>3 and absf(best-wanted)>size*.55:
 		for j in _prop_boxes.size():
 			if j==i or absf(_prop_boxes[j].position.x-wanted)>size*.4: continue
@@ -862,7 +972,7 @@ func _move_prop(mouse_x: float) -> void:
 
 func _finish_prop_drag(pos: Vector2) -> void:
 	var i := drag_prop_index
-	_move_prop(pos.x)
+	_move_prop(pos)
 	var click := not drag_prop_active and _prop_at(pos) == i
 	var moved := drag_prop_active
 	_cancel_prop_drag()
@@ -885,7 +995,7 @@ func _input(event: InputEvent) -> void:
 		return
 	var pos: Vector2 = get_global_transform_with_canvas().affine_inverse() * event.position
 	if event is InputEventMouseMotion and drag_prop_index >= 0:
-		_move_prop(pos.x)
+		_move_prop(pos)
 		get_viewport().set_input_as_handled()
 	elif event is InputEventMouseMotion and _held != null:
 		if _dragging or pos.distance_to(_anchor) >= 5.0:
@@ -927,8 +1037,8 @@ func _input(event: InputEvent) -> void:
 					return
 				drag_prop_index = k
 				drag_prop_active = false
-				_prop_press_x = pos.x
-				_prop_grab_x = pos.x - _prop_boxes[k].position.x
+				_prop_press = pos
+				_prop_grab = pos - _prop_boxes[k].position
 				_prop_moved_ms = Time.get_ticks_msec()
 		elif drag_prop_index >= 0:
 			_finish_prop_drag(pos)
@@ -1009,6 +1119,8 @@ func _release(pos: Vector2) -> void:
 		b.motion = 0.95
 		b.reaction = 0.6
 		_burst(b.center, MAPLE, 4)
+		if _roam and not roam_icons.is_empty():
+			_icon_contact(b,Vector2(b.vx,b.drift_y),true,pos)
 	elif _quiet:
 		b.vy=60.*sqrt(float(FALL_SPEED[b.id]))
 		b.landing=.85
@@ -1069,7 +1181,10 @@ func _wake(b:Buddy, by_collision:=false) -> void:
 
 
 func _mood_ink(b:Buddy) -> Color:
-	return Temper.ink(b.mood.shown, b.mood.intensity)
+	# The stage also draws UI, text, particles and furniture. Mark neutral
+	# sprites explicitly so only the character quads get edge filtering.
+	var tint:=Temper.ink(b.mood.shown, b.mood.intensity)
+	return Color.MAGENTA if tint==Color.WHITE else tint
 
 
 func set_mood(index:int,mode:String) -> bool:
@@ -1270,7 +1385,10 @@ func _work_x(b: Buddy, index: int) -> float:
 	# The CRT ends at x=246 and the keyboard at x=320 in the 448px prop.
 	# Keep the worker's left flank at the keyboard, not over the screen.
 	var area := _prop_rect(index)
-	return _fit_x(b, area.position.x + area.size.x * 0.578 + b.size.x * 0.47)
+	var x:=area.position.x + area.size.x * 0.578 + b.size.x * 0.47
+	if _roam and _prop_floor(index)>_height-156.:
+		x=minf(x,_width-106.-b.size.x*.5)
+	return _fit_x(b,x)
 
 
 func _walk_to_prop(b: Buddy, index: int) -> void:
@@ -1278,7 +1396,7 @@ func _walk_to_prop(b: Buddy, index: int) -> void:
 	var area := _prop_boxes[index]
 	b.prop = _furniture[index]
 	b.prop_slot = index
-	b.goal_y = _ground
+	b.goal_y = _prop_floor(index)
 	# Manual drag gets priority. The previous visitor walks back to its own spot.
 	for guest in _buddies:
 		if guest != b and _visitor_slot(guest) == index:
@@ -1592,6 +1710,26 @@ func _simulate(dt:float, laugh_delta:float) -> void:
 		_pose(b)
 		_group_jump(b,dt)
 	_resolve_contacts(dt)
+	if _roam and dock_block.has_area():
+		for b in _buddies:
+			if b!=_held and b.use_time<=0.:_avoid_dock(b)
+
+
+func _avoid_dock(b:Buddy) -> void:
+	# Reserve just the toolbar, not a full-height invisible wall. Visitors
+	# can slide along it towards an item above or to the left of the dock.
+	var left:=dock_block.position.x-b.size.x*.5-5.
+	var top:=dock_block.position.y-5.
+	if b.prop<0 and b.target>left and b.goal_y>top:
+		if b.target-left<b.goal_y-top:b.target=left
+		else:b.goal_y=top
+	if b.x<=left or b.floor_y<=top:return
+	if b.x-left<b.floor_y-top:
+		_shift_body(b,left-b.x)
+		b.vx=minf(b.vx,0.)
+	else:
+		_shift_depth(b,top-b.floor_y)
+		b.drift_y=minf(b.drift_y,0.)
 
 
 func _group_jump(b:Buddy, dt:float):
@@ -2150,33 +2288,38 @@ func _wander(b: Buddy) -> void:
 	b.wait = _rng.randf_range(1.7, 5.0)
 
 
-func _icon_contact(b:Buddy, delta:Vector2)->void:
-	# Only the leading edge can hit. A new or moved icon underneath a
-	# stationary pet must never pin it inside a cluster of shortcuts.
-	if b.icon_grace>0. or delta.is_zero_approx() or b.y>12. or b.prop>=0 or b in _actors or _quiet:return
+func _icon_contact(b:Buddy, delta:Vector2, dropped:=false, pointer:=Vector2.INF)->void:
+	# A deliberate drop can start *inside* an icon with no residual velocity.
+	# Moving the icon layout under a resting pet must not wake or pin it.
+	if b.prop>=0 or b in _actors or _quiet:return
+	if not dropped and (b.icon_grace>0. or delta.is_zero_approx()):return
 	var foot:=Vector2(b.x,b.floor_y)
 	var center:=foot-Vector2(0.,b.size.y*.48+b.y)
-	var radii:=b.size*Vector2(.40,.43)
+	var radii:=b.size*Vector2(.44,.45)
 	for rect in roam_icons:
-		if not rect.grow(maxf(radii.x,radii.y)).has_point(center):continue
+		var direct:=dropped and rect.has_point(pointer)
+		if not direct and not rect.grow(maxf(radii.x,radii.y)).has_point(center):continue
 		var nearest:=center.clamp(rect.position,rect.end)
 		var overlap:=(center-nearest)/radii
-		if overlap.length_squared()>1. or overlap.is_zero_approx():continue
+		if overlap.length_squared()>1. and not direct:continue
 		var normal:=(overlap/radii).normalized()
-		if normal.dot(delta)>=0.:continue
-		var direction:=delta.normalized().bounce(normal)
-		var kick:=maxf(110.,Vector2(b.vx,b.pace_y).length()*.83)
+		if normal.is_zero_approx():
+			normal=(center-rect.get_center()).normalized()
+			if normal.is_zero_approx():normal=Vector2.RIGHT if b.x<_right*.5 else Vector2.LEFT
+		if not dropped and normal.dot(delta)>=0.:continue
+		var direction:=delta.normalized().bounce(normal) if normal.dot(delta)<0. else normal
+		var kick:=clampf(Vector2(b.vx,b.drift_y if dropped else b.pace_y).length()*.84,182.,445.)
 		b.vx=direction.x*kick
 		b.drift_y=direction.y*kick
-		b.vy=155.*sqrt(float(FALL_SPEED[b.id]))
-		b.motion=.42
-		b.icon_grace=1.25
+		b.vy=188.*sqrt(float(FALL_SPEED[b.id]))
+		b.motion=.50
+		b.icon_grace=.86
 		b.wait=.15
 		b.target=b.x
 		b.goal_y=b.floor_y
 		b.landing=.8
 		if b.id in [7,17]:b.squeeze_speed=1.4
-		_burst(nearest,MAPLE,4)
+		_hit_flash(nearest)
 		return
 
 func _live(b: Buddy, dt: float) -> void:
@@ -2324,7 +2467,7 @@ func _live(b: Buddy, dt: float) -> void:
 		b.vx = 0.0
 		b.roll = move_toward(b.roll, 0.0, dt * 5.4)
 		if b.prop >= 0:
-			if _roam:b.floor_y=_ground
+			if _roam:b.floor_y=b.goal_y
 			b.use_time = _rng.randf_range(4.3, 7.0)
 			_furniture_mood(b)
 			b.message = _say_line(PROP_SAYS[b.prop])
@@ -2408,6 +2551,8 @@ func _start_trick(b:Buddy) -> float:
 		var side:=1 if b.x<=_right*.5 else -1
 		var pad:=b.size.x*.5+6.
 		var end:=_right-pad if side>0 else pad
+		if side>0 and _roam and dock_block.has_area() and b.floor_y>dock_block.position.y-5.:
+			end=dock_block.position.x-pad
 		var goal:=end
 		for pass_id in _buddies.size():
 			var before:=goal
@@ -2851,7 +2996,7 @@ func _prop_rect(i:int)->Rect2:
 		rect.position.y+=rect.size.y*0.955-h
 		rect.size.y=h
 	elif _props.size()>_furniture[i] and _props[_furniture[i]] and _props[_furniture[i]].get_width()==448:
-		rect.position.y = _ground - rect.size.y * (425.0 / 448.0)
+		rect.position.y = _prop_floor(i) - rect.size.y * (425.0 / 448.0)
 	return rect
 
 
@@ -2928,7 +3073,7 @@ func _draw_prop(i: int, foreground: bool) -> void:
 	var img: Texture2D = _props[id]
 	var rect := _prop_rect(i)
 	if i==drag_prop_index and drag_prop_active:
-		_oval(Vector2(rect.get_center().x,_ground-1),Vector2(rect.size.x*0.43,4),Color(0,0,0,0.19))
+		_oval(Vector2(rect.get_center().x,_prop_floor(i)-1),Vector2(rect.size.x*0.43,4),Color(0,0,0,0.19))
 		rect.position.y-=6
 	elif i == _pressed_prop and _prop_time > 0.0 and id not in [6,7]:
 		rect.position.y -= 4.0 * sin(_prop_time / 0.46 * PI)
@@ -3017,7 +3162,7 @@ func _draw_actor(b: Buddy) -> void:
 	if b.mirror:
 		for dir in [-1, 1]:
 			draw_set_transform(b.center + Vector2(dir * 21, 0), b.lean, orientation)
-			draw_texture_rect(_tex[b.id], local, false, Color(0.8, 1.0, 0.95, 0.47))
+			draw_texture_rect(_tex[b.id], local, false, Color(0.,1.,1.,.47))
 	draw_set_transform(b.center, b.lean, orientation)
 	draw_texture_rect(frame, local, false, tint)
 	draw_set_transform(Vector2.ZERO)

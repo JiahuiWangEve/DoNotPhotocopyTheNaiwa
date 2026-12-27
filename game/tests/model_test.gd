@@ -68,6 +68,7 @@ func _init() -> void:
 	_test_focus_credit()
 	_test_unlock()
 	_test_furniture()
+	_test_furniture_layouts()
 	_test_spaces()
 	_test_traits()
 	_test_migration()
@@ -138,7 +139,7 @@ func _test_pairs():
 	check(m.data.tried.size()==m.PAIRS.size() and m.ACTIVE.all(func(id):return m.data.counts[id]>0),"all pairs achievable through next suggestion")
 	var old:=Model.new()
 	old._restore({"version":1,"coins":902,"total":15,"counts":[7,1,4,1,0,0,0,2],"recipes":[[0,0],[0,2],[0,1]],"level":2,"source":7,"mode":6,"progress":415.5,"ui":{"cast":[7,7,2]}})
-	check(old.data.version==5 and old.migrated and old.data.counts[9]==1 and old.data.counts[7]==2,"legacy chicken, existing family")
+	check(old.data.version==Model.SAVE_VERSION and old.migrated and old.data.counts[9]==1 and old.data.counts[7]==2,"legacy chicken, existing family")
 	check(old.data.ui.cast==[7,7,2] and is_equal_approx(old.data.progress/old.duration(),415.5/900.) and old.data.coins==1167 and not old.data.has("level"),"legacy progress and refund")
 	check(old.data.recipes[2].is_empty() and old.hint(2)=="奶鸡  ×  奶鸡","legacy operations are not misread as parents")
 	var legacy:=Model.new()
@@ -309,7 +310,7 @@ func _test_unlock() -> void:
 	var m:=Model.new()
 	m.setup("")
 	var d:=m.data
-	check(d.version==5 and not d.focus_owned and not d.album_owned,"fresh tools are locked")
+	check(d.version==Model.SAVE_VERSION and not d.focus_owned and not d.album_owned,"fresh tools are locked")
 	check(not m.unlock("other") and not m.unlock("album") and d.coins==35,"unknown or expensive item")
 	d.auto_print=false
 	d.focus_min=1
@@ -352,6 +353,65 @@ func _test_furniture() -> void:
 	check(repeat.data.owned==[8,0] and repeat.price(1)==40,"one unlock per kind regardless of placement count")
 	check(repeat.data.placed==[0,0,0,0,0,0,0,0],"eight identical items allowed, locked items skipped")
 
+func _test_furniture_layouts() -> void:
+	var m:=Model.new()
+	var d:=m.data
+	d.placed.clear()
+	d.ui.furniture_positions["8"]=.22
+	check(m.switch_space(0) and d.placed==[8] and d.ui.furniture_positions.is_empty(),"new strip independent of corner")
+	check(m.buy(7),"unlock desk on strip")
+	d.placed=[7,7,8]
+	d.ui.furniture_positions={"7":.12,"7:1":.72,"8":.92}
+	check(m.switch_space(3) and d.ui.limit==10 and d.placed==[8],"roaming has own furniture and pet limit")
+	check(7 in d.owned and not m.buy(7) and d.coins==15 and m.price(0)==40,"purchases and price shared")
+	d.placed=[7,7]
+	d.ui.furniture_positions={"7":[.12,.81],"7:1":[.93,.23]}
+	var positions:Dictionary=d.ui.furniture_positions
+	check(not m.switch_space(3) and not m.switch_space(2) and d.ui.space==3 and d.placed==[7,7],"same or invalid space ignored")
+	check(m.switch_space(1) and d.ui.limit==5 and d.placed.is_empty() and d.ui.furniture_positions=={"8":.22},"empty layout remains empty")
+	positions["7"][0]=.99
+	check(m.switch_space(3) and d.placed==[7,7] and d.ui.furniture_positions=={"7":[.12,.81],"7:1":[.93,.23]},"roaming positions isolated from old stage references")
+	var path:=ProjectSettings.globalize_path("res://tests/furniture-layout-%d-%d.tmp"%[OS.get_process_id(),Time.get_ticks_usec()])
+	m._path=path
+	check(m.save(),"save active roaming and inactive strips")
+	m.setup(path)
+	d=m.data
+	check(d.ui.space==3 and d.placed==[7,7] and d.ui.furniture_positions=={"7":[.12,.81],"7:1":[.93,.23]},"restore active paired positions")
+	check(m.switch_space(0) and d.placed==[7,7,8] and d.ui.furniture_positions=={"7":.12,"7:1":.72,"8":.92},"restore repeated strip instances")
+	check(m.save(),"save with roaming inactive")
+	m.setup(path)
+	d=m.data
+	check(m.switch_space(1) and d.placed.is_empty() and d.ui.furniture_positions=={"8":.22},"empty layout survives restart")
+	check(m.switch_space(3) and d.ui.furniture_positions["7:1"]==[.93,.23] and d.placed==[7,7],"roaming depth survives inactive restart")
+	check(d.owned==[8,7] and d.coins==15,"no switching charges")
+	var legacy:={"version":5,"counts":[1],"owned":[7,8],"placed":[7,8,7],"coins":87,"source":0,"partner":9,"mode":0,
+		"auto_print":false,"progress":1317.5,"other_progress":23.5,"rush_used":true,"focus_owned":true,"focus_credit":145.25,"banked_seconds":120.,
+		"ui":{"space":3,"limits":{"0":2,"1":7,"3":9},"furniture_positions":{"7":.23,"7:1":.91}}}
+	var file:=FileAccess.open(path,FileAccess.WRITE)
+	if file!=null:
+		file.store_string(JSON.stringify(legacy))
+		file.close()
+		m.setup(path)
+		d=m.data
+		check(m._read(path).version==Model.SAVE_VERSION and not m.migrated and m.refunded==0,"furniture migration committed without a refund")
+		for key in ["coins","progress","other_progress","rush_used","focus_owned","focus_credit","banked_seconds"]:
+			check(d[key]==legacy[key],"v5 economy unchanged "+key)
+		for space in [3,1,0]:
+			if d.ui.space!=space:m.switch_space(space)
+			check(d.ui.limit==legacy.ui.limits[str(space)] and d.placed==legacy.placed and d.ui.furniture_positions==legacy.ui.furniture_positions,"independent v5 copy for space %d"%space)
+			d.placed.clear()
+			d.ui.furniture_positions.clear()
+		check(m.switch_space(3) and d.placed.is_empty() and d.ui.furniture_positions.is_empty(),"migrated roaming can stay empty")
+	else:check(false,"create v5 furniture fixture")
+	for suffix in ["",".bak",".new"]:
+		if FileAccess.file_exists(path+suffix):DirAccess.remove_absolute(path+suffix)
+	m.setup("")
+	m._restore({"version":6,"owned":[7,8],"ui":{"space":1,"furniture_positions":{"7":1.4,"7:100":.2,"8":"hi"},
+		"furniture_layouts":{"0":null,"3":{"placed":[0,7,7,8,8,8,8,8,8,8],"positions":{"7":[1.2,-.5],"7:1":[null,{}],"8":.83,"8:2":[true],"1":.4}}}}})
+	check(m.data.ui.furniture_positions=={"7":1.},"bound and validate legacy coordinates")
+	check(m.switch_space(3) and m.data.placed==[7,7,8,8,8,8,8,8] and m.data.ui.furniture_positions=={"7":[1.,0.],"8":.83},"bound and validate inactive coordinates and placement")
+	check(m.switch_space(0) and m.data.placed==[8],"bad inactive layout recovers safely")
+
 func _test_spaces() -> void:
 	var m:=Model.new()
 	var ui:Dictionary=m.data.ui
@@ -377,9 +437,9 @@ func _test_spaces() -> void:
 	file.close()
 	m.setup(path)
 	var on_disk:=m._read(path)
-	check(on_disk.version==5 and on_disk.ui.space==1 and on_disk.ui.limits=={"0":1.,"1":1.,"3":10.},"v4 migration saved immediately")
+	check(on_disk.version==Model.SAVE_VERSION and on_disk.ui.space==1 and on_disk.ui.limits=={"0":1.,"1":1.,"3":10.},"v4 migration saved immediately")
 	check(on_disk.progress==30. and on_disk.ui.cast.size()==10 and on_disk.ui.cast_traits[9]==1,"migration keeps progress and reserve pets")
-	m.data.ui.space=3
+	m.switch_space(3)
 	m.data.ui.limits={"0":3,"1":1,"3":8}
 	m.data.ui.hide_ui=true
 	m.data.ui.icon_bounce=false
@@ -419,7 +479,7 @@ func _test_traits() -> void:
 	check(m.save(),"persist mixed traits")
 	m.setup(path)
 	var d:=m.data
-	check(d.version==5 and not m.migrated and m.refunded==0 and d.coins==60 and d.focus_owned and d.album_owned,"v5 balances and tools unchanged")
+	check(d.version==Model.SAVE_VERSION and not m.migrated and m.refunded==0 and d.coins==60 and d.focus_owned and d.album_owned,"balances and tools unchanged")
 	check(d.traits.size()==3 and m.has_trait(0,1) and m.has_trait(0,3) and m.has_trait(9,2),"valid permanent unlocks restored")
 	check(d.ui.cast==[0,9,0,9,0,0,9,0,0] and d.ui.cast_traits==[1,2,3,0,0,1,0,0,0],"cast alignment, missing and invalid personality fallback")
 	check(d.ui.stories==[5,0,19,3] and d.ui.stories[0] is int,"unique integer story ids in first-seen order")
@@ -435,7 +495,7 @@ func _test_migration() -> void:
 	v4._restore({"version":4,"total":8,"coins":95,"level":2,"focus_owned":true,"album_owned":true,
 		"counts":[2,0,1,0,0,0,0,0,0,1],"auto_print":false,"mode":0,"progress":675.,
 		"traits":{"0/3":true,"0/1":true,"9/2":true},"ui":{"cast":[0,0,0,9,9,2],"cast_traits":[0,3,1,2,0,0]}})
-	check(not v4.migrated and v4.refunded==0 and v4.data.version==5 and v4.data.coins==95,"v4 does not repeat the pre-shop refund")
+	check(not v4.migrated and v4.refunded==0 and v4.data.version==Model.SAVE_VERSION and v4.data.coins==95,"v4 does not repeat the pre-shop refund")
 	check(v4.data.focus_owned and v4.data.album_owned and v4.data.progress==2700. and not v4.data.auto_print,"v4 tools and 75 percent job retained")
 	check(v4.data.ui.cast==[0,0,9,2] and v4.data.ui.cast_traits==[0,3,2,0] and v4.has_trait(0,1),"discard excess instances, keep all trait purchases")
 	for version in [1,2,3]:
@@ -495,7 +555,8 @@ func _test_reset():
 	m.setup(path)
 	m.tick(290.)
 	m.data.ui={"scale":225,"space":0,"limit":1,"limits":{"0":1,"1":6,"3":8},"hide_ui":true,"icon_bounce":false,
-		"mute":true,"album":[{"file":"1798333000000.png"}],"stories":[1,2],"cast":[15,15],"furniture_positions":{"8":.5}}
+		"mute":true,"album":[{"file":"1798333000000.png"}],"stories":[1,2],"cast":[15,15],"furniture_positions":{"8":.5},
+		"furniture_layouts":{"1":{"placed":[],"positions":{"8":.1}},"3":{"placed":[8,8],"positions":{"8":[.1,.2]}}}}
 	m.data.lang="en"
 	m.data.focus_min=42
 	m.data.rounds=8
@@ -529,6 +590,8 @@ func _test_reset():
 	check(d.days.is_empty() and d.rounds==0 and d.phase=="idle" and not d.auto_print,"reset clocks")
 	check(d.ui.scale==225 and d.ui.space==0 and d.ui.limit==1 and d.lang=="en" and d.focus_min==42,"preserve preferences")
 	check(d.ui.limits=={"0":1,"1":6,"3":8} and d.ui.hide_ui and not d.ui.icon_bounce,"keep all layout settings after reset")
+	for space in [1,3,0]:
+		check(next.switch_space(space) and d.placed==[8] and d.ui.furniture_positions.is_empty(),"clear all layouts on reset")
 	check(not d.focus_owned and not d.album_owned,"debug reset locks both features")
 	check(d.traits.is_empty() and d.ui.cast_traits==[0,0],"debug reset clears purchases and equipped traits")
 	for leaf in made.slice(2):DirAccess.remove_absolute(album.path_join(leaf))

@@ -1,5 +1,5 @@
 Milkyfrog   /   Please Don't Photocopy Milkyfrog
-Windows x64, version 1.8.0
+Windows x64, version 1.8.1
 
 Extract the entire archive and open Milkyfrog.exe. Keep MilkyDesk.exe beside it for the tray, startup shortcut, desktop icon collisions and other Windows features. No installation or internet connection is needed. Choose EN at the bottom of the sidebar for English.
 
@@ -23,13 +23,13 @@ Open Traits from Family or Shop. Each trait costs 60 coins per species and stays
 
 In Shop, select Furniture, choose an item and click Buy & place. The plant is free. The first purchase costs 20 coins and each new type costs 20 more. Select an owned item, then left-click it again to add another for free or right-click to put one away. A ninth piece replaces the earliest of the eight on your desk.
 
-Click furniture to call the nearest pet. Drag it sideways to rearrange it. Hold Shift while dragging if a pet is in the way. When a group effect triggers, it affects all eligible pets nearby. After a pet uses the Workstation, it and its neighbors share one mood. Happy, angry and lazy are equally likely.
+Click furniture to call the nearest pet. Drag to rearrange it. Hold Shift while dragging if a pet is in the way. When a group effect triggers, it affects all eligible pets nearby. After a pet uses the Workstation, it and its neighbors share one mood. Happy, angry and lazy are equally likely.
 
 Desktop settings
 
 Corner keeps pets in a compact group. Walk lets them wander across the screen in a row. Drag the title area or the four dots on the dock to move either layout.
 
-Free roam lets pets wander anywhere in the selected monitor's work area. Drag a pet to move it. Furniture stays along the bottom. Select each layout in Settings to set its own pet limit from 1 to 10.
+In Free roam, pets wander across the selected monitor's work area. Drag pets and furniture anywhere in that area. Each layout remembers its own furniture, positions and pet limit (1 to 10). Purchases are shared across layouts.
 
 Turn on Bounce off desktop icons in Free roam to let pets bounce off shortcuts. The game asks Windows Explorer for icon positions and sizes only. It does not read file names or contents, open shortcuts or move them. If Explorer cannot provide icon positions, pets keep roaming.
 

@@ -11,6 +11,8 @@ export_credentials.cfg
 /tools/engine/
 /native/*.o
 /release/
+/art-source/
+/preview/
 
 # Temporary test profiles, saves and logs
 *.log

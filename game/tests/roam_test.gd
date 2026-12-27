@@ -72,6 +72,14 @@ func _run():
 			bounced=b.vx<0. and b.vy>0. and b.x<650.
 			break
 	check(bounced,"hit the visible side and bounce")
+	s._held=b
+	s._dragging=true
+	s._offset=Vector2.ZERO
+	var icon:Vector2=s.roam_icons[0].get_center()
+	s._drag_to(icon+Vector2(0.,b.size.y*.48))
+	s._thrown=Vector2.ZERO
+	s._release(icon)
+	check(b.vy>0. and Vector2(b.vx,b.drift_y).length()>150.,"release in the center of a shortcut with no throw")
 	s.roam_icons.clear()
 	s.sync_cast([2,2],[])
 	for i in 2:

@@ -46,7 +46,8 @@ const MAX_FURNITURE := 8
 const FURNITURE_STEP := 20
 const FOCUS_COST := 25
 const ALBUM_COST := 40
-const SAVE_VERSION := 5
+const SAVE_VERSION := 6
+const SPACES := [0,1,3]
 const REGULAR_SECONDS := 60.0 * 60.0
 const DISCOVERY_SECONDS := [60., 60., 60., 600., 1200., 1800.]
 const FRESH_COINS := 20
@@ -124,6 +125,7 @@ func _new_save() -> Dictionary:
 		d.seen.append(Time.get_date_string_from_system() if i in STARTERS else "")
 		d.recipes.append([])
 	_restore_space(d.ui)
+	_restore_furniture(d)
 	return d
 
 func _pick(row: Array, column := 0) -> String:
@@ -460,7 +462,7 @@ func _restore_space(ui: Dictionary) -> void:
 	# The former compact space (2) now opens in the desk corner (1).
 	var space: Variant = ui.get("space", 1)
 	ui.space = 1
-	if typeof(space) in [TYPE_INT, TYPE_FLOAT] and space == int(space) and int(space) in [0, 1, 3]:
+	if typeof(space) in [TYPE_INT, TYPE_FLOAT] and space == int(space) and int(space) in SPACES:
 		ui.space = int(space)
 	var previous := _cast_limit(ui.get("limit"), DEFAULT_LIMIT)
 	var limits: Dictionary = ui.limits if ui.get("limits") is Dictionary else {}
@@ -472,6 +474,60 @@ func _restore_space(ui: Dictionary) -> void:
 	ui.limit = ui.limits[str(ui.space)]
 	if not ui.get("hide_ui") is bool: ui.hide_ui = false
 	if not ui.get("icon_bounce") is bool: ui.icon_bounce = true
+
+func _furniture_positions(raw:Variant, owned:Array, space:int) -> Dictionary:
+	# A scalar is the old fraction of horizontal travel, even in roaming.
+	# A roaming pair instead represents the center on both canvas axes.
+	var result:={}
+	if not raw is Dictionary:return result
+	for id in owned:
+		for index in MAX_FURNITURE:
+			var key:=str(id) if index==0 else "%d:%d"%[id,index]
+			var value:Variant=raw.get(key)
+			if typeof(value) in [TYPE_INT,TYPE_FLOAT] and is_finite(float(value)):
+				result[key]=clampf(value,0.,1.)
+			elif space==3 and value is Array and value.size()==2:
+				if typeof(value[0]) not in [TYPE_INT,TYPE_FLOAT] or typeof(value[1]) not in [TYPE_INT,TYPE_FLOAT]:continue
+				if is_finite(float(value[0])) and is_finite(float(value[1])):
+					result[key]=[clampf(value[0],0.,1.),clampf(value[1],0.,1.)]
+	return result
+
+func _restore_furniture(d:Dictionary, version:=SAVE_VERSION) -> void:
+	# Only inactive layouts live in this map. The current layout stays in
+	# placed and furniture_positions so a direct replacement also persists.
+	var ui:Dictionary=d.ui
+	var saved:Dictionary=ui.furniture_layouts if version>=6 and ui.get("furniture_layouts") is Dictionary else {}
+	var positions:Variant=ui.get("furniture_positions")
+	d.placed=_ids(d.placed,d.owned,MAX_FURNITURE,true)
+	ui.furniture_positions=_furniture_positions(positions,d.owned,ui.space)
+	ui.furniture_layouts={}
+	for space in SPACES:
+		if space==ui.space:continue
+		var key:=str(space)
+		var entry:Dictionary=saved[key] if saved.get(key) is Dictionary else {}
+		var placed:Array=entry.placed if entry.get("placed") is Array else d.placed
+		ui.furniture_layouts[key]={
+			"placed":_ids(placed,d.owned,MAX_FURNITURE,true),
+			"positions":_furniture_positions(entry.get("positions",positions),d.owned,space)
+		}
+
+func switch_space(space:int) -> bool:
+	var ui:Dictionary=data.ui
+	if space not in SPACES or space==ui.space:return false
+	var key:=str(space)
+	var previous:=str(ui.space)
+	ui.limits[previous]=ui.limit
+	ui.furniture_layouts[previous]={
+		"placed":data.placed.duplicate(),
+		"positions":ui.furniture_positions.duplicate(true)
+	}
+	var layout:Dictionary=ui.furniture_layouts.get(key,{"placed":[8],"positions":{}})
+	ui.furniture_layouts.erase(key)
+	ui.space=space
+	ui.limit=ui.limits[key]
+	data.placed=layout.placed
+	ui.furniture_positions=layout.positions
+	return true
 
 func _restore_traits() -> void:
 	# Only keep purchases for discovered species and recognised personalities.
@@ -579,10 +635,10 @@ func _restore(saved: Dictionary) -> void:
 	data.owned = _ids(data.owned, range(PROPS.size()), PROPS.size())
 	if 8 not in data.owned:
 		data.owned.append(8)
-	# Each position represents an instance, while the shop sells one unlock.
-	data.placed = _ids(data.placed, data.owned, MAX_FURNITURE, true)
+	_restore_furniture(data,old_version)
 	var seconds:=duration()
-	if old_version<SAVE_VERSION:
+	# Versions 5 and above already use the two queues and focus credits.
+	if old_version<5:
 		if data.total<3:legacy_seconds=[35.,70.,120.][data.total]
 		data.progress=data.progress/legacy_seconds*seconds
 		data.other_progress=0.
@@ -657,6 +713,7 @@ func reset_progress() -> ResetResult:
 	fresh.ui=ui
 	ui.merge({"cast":STARTERS.duplicate(),
 		"panel":true,"album":[],"stories":[],"furniture_positions":{}})
+	_restore_furniture(fresh)
 	ui.cast_traits = []
 	ui.cast_traits.resize(ui.cast.size())
 	ui.cast_traits.fill(0)
