@@ -793,7 +793,6 @@ func _options():
 	tickbox("fullscreen",508,278,cfg.fullscreen,tx("全屏时自动隐藏","Hide during fullscreen apps"),316)
 	tickbox("newpet",206,312,cfg.newpet,tx("新成员自动出场","Auto-place new pets"),286)
 	if d.focus_owned:tickbox("quiet",206,346,cfg.quiet,tx("专注时安静陪伴","Quiet while focusing"),286)
-	if cfg.space==3:tickbox("icon_bounce",508,346,cfg.icon_bounce,tx("碰撞桌面图标","Bounce off desktop icons"),316)
 	if startup_state==Startup.MOVED:
 		tickbox("startup",508,312,true,tx("开机自启动 · 旧位置","Start at login · Old path"),209)
 		btn("startup_update",Rect2(720,298,110,26),tx("更新路径","Update path"),PAPER,INK,"",13)

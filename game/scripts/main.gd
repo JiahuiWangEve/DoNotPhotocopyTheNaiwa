@@ -27,8 +27,6 @@ var tray_pid := -1
 var tray_front := false
 var profile := "user://"
 var profile_dir := ""
-var icon_refresh := 0.
-var icon_watch := false
 var screen_refresh := 0.
 const ROAM := 3
 
@@ -60,7 +58,7 @@ func _ready():
 	for k in ["scale","space","limit","screen"]: cfg[k]=int(cfg[k])
 	cfg.scale=clampi(cfg.scale,ZOOM_STEPS.front(),ZOOM_STEPS.back())
 	if cfg.space not in [0,1,ROAM]: cfg.space=1
-	cfg.merge({"limits":{"0":cfg.limit,"1":cfg.limit,"3":model.DEFAULT_ROAM_LIMIT},"hide_ui":false,"icon_bounce":true})
+	cfg.merge({"limits":{"0":cfg.limit,"1":cfg.limit,"3":model.DEFAULT_ROAM_LIMIT},"hide_ui":false})
 	cfg.limit=clampi(int(cfg.limits[str(cfg.space)]),1,model.cast_limit_for(cfg.space))
 	cfg.screen=clampi(cfg.screen,0,maxi(0,DisplayServer.get_screen_count()-1))
 	_restore_cast(offline)
@@ -180,51 +178,10 @@ func _desktop():
 	_remove("hide.req")
 	_remove("show.req")
 	_remove("desk.cmd")
-	_remove("roam.flag")
-	_remove("icons.txt")
 	_flag()
 	_window_layer()
 	handle=str(DisplayServer.window_get_native_handle(DisplayServer.WINDOW_HANDLE))
 	tray_pid=OS.create_process(helper,[handle,profile_dir])
-
-func _icon_mode():
-	var wanted:bool=cfg.space==ROAM and cfg.icon_bounce and not testing and tray_pid>0
-	if wanted!=icon_watch:
-		icon_watch=wanted
-		if wanted: _touch_file("roam.flag")
-		else: _remove("roam.flag")
-	if not wanted:stage.roam_icons.clear()
-	icon_refresh=0.
-
-static func _icon_rects(lines:String, screen:Rect2i, canvas:Vector2i)->Array[Rect2]:
-	var result:Array[Rect2]=[]
-	if not screen.has_area(): return result
-	var ratio:=Vector2(canvas)/Vector2(screen.size)
-	for line in lines.split("\n",false):
-		var parts:=line.strip_edges().split(" ",false)
-		if parts.size()!=4: continue
-		if not (parts[0].is_valid_int() and parts[1].is_valid_int() and parts[2].is_valid_int() and parts[3].is_valid_int()):continue
-		var rect:=Rect2i(int(parts[0]),int(parts[1]),int(parts[2]),int(parts[3]))
-		if rect.has_area() and screen.intersects(rect):
-			result.append(Rect2(Vector2(rect.position-screen.position)*ratio,Vector2(rect.size)*ratio))
-	return result
-
-func _poll_icons():
-	if not OS.is_process_running(tray_pid):
-		tray_pid=-1
-		_icon_mode()
-		return
-	var win:=get_window()
-	if win.mode==Window.MODE_MINIMIZED or win.size.x<=0 or win.size.y<=0:return
-	var file:=FileAccess.open(profile+"icons.txt",FileAccess.READ)
-	if file==null:
-		if not FileAccess.file_exists(profile+"icons.txt"):stage.roam_icons.clear()
-		return
-	var data:=file.get_as_text() if file.get_length()<=262144 else ""
-	file.close()
-	# Show Desktop temporarily moves an iconic window offscreen. The roaming
-	# plane is always anchored to the selected monitor, even during a restore.
-	stage.roam_icons=_icon_rects(data,Rect2i(work_area.position,win.size),win.content_scale_size)
 
 func _messages():
 	if testing or tray_pid<=0: return
@@ -288,7 +245,6 @@ static func _drag_anchor(area:Rect2i,pixels:Vector2i,logical:Vector2i,desk:int,s
 	return anchor
 
 func _layout():
-	var old_area:=work_area
 	cfg.screen=clampi(cfg.screen,0,maxi(0,DisplayServer.get_screen_count()-1))
 	work_area=DisplayServer.screen_get_usable_rect(cfg.screen)
 	if work_area.size.x<100 or work_area.size.y<100: work_area=Rect2i(0,0,1366,768)
@@ -304,7 +260,6 @@ func _layout():
 	var client:Vector2i=fit.pixels
 	if OS.get_name()=="Windows" and client==work_area.size:client.y-=1
 	if win.mode==Window.MODE_MAXIMIZED:win.mode=Window.MODE_WINDOWED
-	if old_area!=work_area or win.content_scale_size!=fit.logical:stage.roam_icons.clear()
 	if win.content_scale_size!=fit.logical:win.content_scale_size=fit.logical
 	if win.size!=client:win.size=client
 	var placement:=_placement(work_area,get_window().size,fit.logical,desk_width,Vector2(cfg.x,cfg.y))
@@ -322,7 +277,6 @@ func _layout():
 		top=fit.logical.y-200
 		panel_y=top-510
 		dock_edge=width
-	_icon_mode()
 	_configure()
 	hits.clear()
 	hover=""
@@ -586,11 +540,6 @@ func _process(delta):
 	refresh_time-=delta
 	save_time+=elapsed
 	note_time-=delta
-	if icon_watch:
-		icon_refresh-=delta
-		if icon_refresh<=0.:
-			icon_refresh=1.
-			_poll_icons()
 	if refresh_time<=0:
 		refresh_time=0.25
 		_messages()
@@ -946,9 +895,6 @@ func _activate(id:String,shift:=false):
 				if show_panel and page==0 and model.rush_price()>0:
 					if not model.rush(): toast(tx("奶币不足","Not enough coins"))
 			"hide_ui":cfg.hide_ui=not cfg.hide_ui
-			"icon_bounce":
-				cfg.icon_bounce=not cfg.icon_bounce
-				_icon_mode()
 			"sound","mute":
 				cfg.mute=not cfg.mute
 				if not cfg.mute: chimes.play_cue("tap")
@@ -961,7 +907,6 @@ func _activate(id:String,shift:=false):
 					cfg.behind=not cfg.behind
 					tray_front=false
 					_window_layer.call_deferred()
-					icon_refresh=0.
 				else:toast(tx("请将 MilkyDesk.exe 放在游戏目录后重启。","Restore MilkyDesk.exe next to the game and restart."))
 			"hide","hidetray":
 				if desk_ready: _touch_file("hide.req")
@@ -1033,14 +978,12 @@ func _finish():
 	if shutting_down:return
 	shutting_down=true
 	if session_owner:
-		_remove("roam.flag")
 		model.save()
 		_remove("session.pid")
 	get_tree().quit()
 
 func _exit_tree():
 	if session_owner and not shutting_down:
-		_remove("roam.flag")
 		model.save()
 		_remove("session.pid")
 

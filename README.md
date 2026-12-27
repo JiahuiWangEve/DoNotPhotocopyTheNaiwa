@@ -4,7 +4,7 @@
 
 **[下载 Windows 64 位可玩版（ZIP）](https://github.com/JiahuiWangEve/DoNotPhotocopyTheNaiwa/releases/latest/download/Milkyfrog-Windows-x64.zip)**　·　[版本记录](https://github.com/JiahuiWangEve/DoNotPhotocopyTheNaiwa/releases)　·　[玩法说明](dist/玩法说明.txt)　·　[English](dist/README.txt)
 
-完整解压，双击 **Milkyfrog.exe**。保留同目录的 **MilkyDesk.exe**，它负责空白处鼠标穿透、托盘、开机自启动和桌面图标互动。可以离线玩，无需安装 Godot。GitHub 的 **Code → Download ZIP** 提供工程源码。
+完整解压，双击 **Milkyfrog.exe**。保留同目录的 **MilkyDesk.exe**，它负责空白处鼠标穿透、托盘和开机自启动。可以离线玩，无需安装 Godot。GitHub 的 **Code → Download ZIP** 提供工程源码。
 
 ![奶蛙和奶鸡正在繁育第一位新成员，桌面上有一盆绿植和进度挂件](docs/nursery.png)
 
@@ -20,7 +20,7 @@
 
 退出后，备份 `%APPDATA%\Godot\app_userdata\Milkyfrog\` 整个目录即可保留进度和纪念照。更新时把新版本解压到单独的目录，退出旧版后再启动新版。
 
-开机自启动默认关闭。桌面图标互动依赖 Windows 资源管理器，只获取图标的位置和大小。无法获取时，角色仍会自由活动。
+开机自启动默认关闭。
 
 ## 开发
 

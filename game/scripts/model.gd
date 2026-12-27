@@ -478,7 +478,7 @@ func _restore_space(ui: Dictionary) -> void:
 	}
 	ui.limit = ui.limits[str(ui.space)]
 	if not ui.get("hide_ui") is bool: ui.hide_ui = false
-	if not ui.get("icon_bounce") is bool: ui.icon_bounce = true
+	ui.erase("icon_bounce")
 
 func _furniture_positions(raw:Variant, owned:Array, space:int) -> Dictionary:
 	# A scalar is the old fraction of horizontal travel, even in roaming.
@@ -714,7 +714,7 @@ func reset_progress() -> ResetResult:
 		fresh[key]=previous[key]
 	fresh.auto_print=false
 	var ui:Dictionary={}
-	for key in ["scale","space","limit","limits","hide_ui","icon_bounce","screen","mute","fullscreen","quiet","newpet","behind","x","y"]:
+	for key in ["scale","space","limit","limits","hide_ui","screen","mute","fullscreen","quiet","newpet","behind","x","y"]:
 		if previous.ui.has(key):ui[key]=previous.ui[key]
 	_restore_space(ui)
 	fresh.ui=ui

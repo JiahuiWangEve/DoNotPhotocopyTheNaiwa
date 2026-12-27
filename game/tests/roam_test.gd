@@ -101,8 +101,6 @@ func _run():
 	if "--verify" not in OS.get_cmdline_user_args():
 		quit(2)
 		return
-	var icons:=Game._icon_rects("-1890 -90 96 96\n0 0 50 50\ninvalid\n-900 0 -1 10\n",Rect2i(-1920,-120,1920,1080),Vector2i(1280,720))
-	check(icons==[Rect2(20,20,64,64)],"negative monitor offsets, zoom, filter other monitors")
 	var g=Game.new()
 	g.set_meta("external_test",true)
 	root.add_child(g)
@@ -142,27 +140,11 @@ func _run():
 	s._thrown=Vector2.ZERO
 	s._release(Vector2(575,560))
 	check(absf(b.floor_y-560.)<.01 and b.x==575.,"release anywhere")
+	check(b.vx==0. and b.drift_y==0. and b.vy==0.,"stationary drop adds no rebound")
 	b.motion=0.
-	b.y=0.
-	b.vy=0.
 	b.target=900.
-	s.roam_icons.assign([Rect2(650.,560.-b.size.y*.48-22.,44.,44.)])
-	var bounced:=false
-	for frame in 120:
-		s._simulate(1./60.,1./60.)
-		if b.icon_grace>0.:
-			bounced=b.vx<0. and b.vy>0. and b.x<650.
-			break
-	check(bounced,"hit the visible side and bounce")
-	s._held=b
-	s._dragging=true
-	s._offset=Vector2.ZERO
-	var icon:Vector2=s.roam_icons[0].get_center()
-	s._drag_to(icon+Vector2(0.,b.size.y*.48))
-	s._thrown=Vector2.ZERO
-	s._release(icon)
-	check(b.vy>0. and Vector2(b.vx,b.drift_y).length()>150.,"release in the center of a shortcut with no throw")
-	s.roam_icons.clear()
+	for frame in 120:s._simulate(1./60.,1./60.)
+	check(b.x>650. and b.vx>0. and absf(b.floor_y-560.)<.1,"free horizontal movement after release")
 	s.sync_cast([2,2],[])
 	for i in 2:
 		var egg=s._buddies[i]

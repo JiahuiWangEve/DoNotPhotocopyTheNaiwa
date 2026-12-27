@@ -416,7 +416,7 @@ func _test_spaces() -> void:
 	var m:=Model.new()
 	var ui:Dictionary=m.data.ui
 	check(ui.space==1 and ui.limit==5 and ui.limits=={"0":5,"1":5,"3":10},"new game uses corner and separate limits")
-	check(not ui.hide_ui and ui.icon_bounce,"new game UI and icon preferences")
+	check(not ui.hide_ui and not ui.has("icon_bounce"),"new game has no desktop icon preference")
 	for space in [0,1,2]:
 		m.setup("")
 		m._restore({"version":4,"ui":{"space":space,"limit":7}})
@@ -426,14 +426,15 @@ func _test_spaces() -> void:
 	m._restore({"version":5,"ui":{"space":9,"limit":4,"limits":{"0":0,"1":30,"2":4,"3":"5"},"hide_ui":1,"icon_bounce":"false"}})
 	ui=m.data.ui
 	check(ui.space==1 and ui.limit==10 and ui.limits=={"0":1,"1":10,"3":10},"sanitize invalid modes and limits")
-	check(not ui.hide_ui and ui.icon_bounce,"ignore invalid toggle types")
+	check(not ui.hide_ui and not ui.has("icon_bounce"),"ignore invalid toggle types and discard retired preference")
 	m.setup("")
 	var oversized:Array=[]
 	oversized.resize(34)
 	oversized.fill(0)
 	m._restore({"version":6,"counts":[40],"ui":{"space":3,"limit":27,"limits":{"0":25,"1":25,"3":101},
-		"cast":oversized}})
+		"cast":oversized,"behind":true,"icon_bounce":true}})
 	ui=m.data.ui
+	check(ui.space==3 and ui.behind and not ui.has("icon_bounce"),"remove legacy icon preference without switching layers")
 	check(ui.limit==30 and ui.limits=={"0":10,"1":10,"3":30},"only roaming allows up to thirty")
 	check(ui.cast.size()==30 and ui.cast_traits.size()==30,"bound oversized roaming roster and align traits")
 	var path:=ProjectSettings.globalize_path("res://tests/space-%d-%d.tmp"%[OS.get_process_id(),Time.get_ticks_usec()])
@@ -451,12 +452,13 @@ func _test_spaces() -> void:
 	m.switch_space(3)
 	m.data.ui.limits={"0":3,"1":1,"3":8}
 	m.data.ui.hide_ui=true
+	# Recreate a previous v6 profile with the old option disabled.
 	m.data.ui.icon_bounce=false
 	check(m.save(),"save independent limits")
 	m.setup(path)
 	ui=m.data.ui
 	check(ui.space==3 and ui.limit==8 and ui.limits=={"0":3,"1":1,"3":8},"desktop mode restores own limit from JSON")
-	check(ui.hide_ui and not ui.icon_bounce,"toggles persist across relaunch")
+	check(ui.hide_ui and not ui.has("icon_bounce"),"restore pets-only and drop the retired option on relaunch")
 	check(ui.cast.size()==10 and ui.cast_traits==[1,0,1,0,1,0,1,0,1,1],"visible limit does not trim reserve or equipped traits")
 	check(m.data.progress==30.,"v5 progress not converted twice")
 	m.data.counts[0]=30
@@ -468,6 +470,7 @@ func _test_spaces() -> void:
 	ui.cast_traits.fill(0)
 	ui.cast_traits[29]=1
 	check(m.switch_space(1) and m.save(),"save all thirty while showing only one")
+	check(not m._read(path).ui.has("icon_bounce"),"do not write the retired option back to disk")
 	m.setup(path)
 	ui=m.data.ui
 	check(ui.limit==1 and ui.cast.size()==30 and ui.cast_traits[29]==1,"hidden slots and last personality survive restart")
@@ -611,7 +614,7 @@ func _test_reset():
 	check(d.owned==[8] and d.placed==[8] and d.ui.cast==[0,9] and d.ui.album.is_empty() and d.ui.stories.is_empty() and d.ui.furniture_positions.is_empty(),"reset desk")
 	check(d.days.is_empty() and d.rounds==0 and d.phase=="idle" and not d.auto_print,"reset clocks")
 	check(d.ui.scale==225 and d.ui.space==0 and d.ui.limit==1 and d.lang=="en" and d.focus_min==42,"preserve preferences")
-	check(d.ui.limits=={"0":1,"1":6,"3":8} and d.ui.hide_ui and not d.ui.icon_bounce,"keep all layout settings after reset")
+	check(d.ui.limits=={"0":1,"1":6,"3":8} and d.ui.hide_ui and not d.ui.has("icon_bounce"),"keep only supported layout settings after reset")
 	for space in [1,3,0]:
 		check(next.switch_space(space) and d.placed==[8] and d.ui.furniture_positions.is_empty(),"clear all layouts on reset")
 	check(not d.focus_owned and not d.album_owned,"debug reset locks both features")

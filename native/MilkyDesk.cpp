@@ -6,14 +6,11 @@
 #include <windows.h>
 #include <shellapi.h>
 #include <shlobj.h>
-#include <exdisp.h>
-#include <shlguid.h>
 #include <wincodec.h>
-#include <process.h>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
-#include <memory>
 #include <string>
 #include <vector>
 
@@ -283,136 +280,6 @@ bool write_message(const wchar_t* name, const std::string& value) {
     return false;
 }
 
-// Only ask the desktop folder view for positions. Keep the shell's child IDs
-// opaque: no file names, link targets, contents, or Explorer memory access.
-std::string desktop_icons() {
-    Com<IShellWindows> windows;
-    if (FAILED(CoCreateInstance(CLSID_ShellWindows, nullptr, CLSCTX_LOCAL_SERVER,
-                                IID_PPV_ARGS(&windows.p)))) return {};
-    VARIANT location{}, unused{};
-    location.vt = VT_I4;
-    location.lVal = CSIDL_DESKTOP;
-    long handle = 0;
-    Com<IDispatch> desktop;
-    Com<IServiceProvider> services;
-    Com<IShellBrowser> browser;
-    Com<IShellView> view;
-    Com<IFolderView2> items;
-    HWND host = nullptr;
-    if (windows->FindWindowSW(&location, &unused, SWC_DESKTOP, &handle,
-                              SWFO_NEEDDISPATCH, &desktop.p) != S_OK || !desktop.p ||
-        FAILED(desktop->QueryInterface(IID_PPV_ARGS(&services.p))) ||
-        FAILED(services->QueryService(SID_STopLevelBrowser, IID_PPV_ARGS(&browser.p))) ||
-        FAILED(browser->QueryActiveShellView(&view.p)) || !view.p ||
-        FAILED(view->GetWindow(&host)) || !host ||
-        FAILED(view->QueryInterface(IID_PPV_ARGS(&items.p)))) return {};
-    HWND list = FindWindowExW(host, nullptr, L"SysListView32", nullptr);
-    POINT origin{};
-    int count = 0, size = 0;
-    FOLDERVIEWMODE mode{};
-    DWORD flags = 0;
-    if (!list || !IsWindowVisible(list) || !ClientToScreen(list, &origin) ||
-        (SUCCEEDED(items->GetCurrentFolderFlags(&flags)) && (flags & FWF_NOICONS)) ||
-        FAILED(items->ItemCount(SVGIO_ALLVIEW, &count)) || count <= 0 ||
-        FAILED(items->GetViewModeAndIconSize(&mode, &size)) || size <= 0) return {};
-
-    // Item positions are client pixels, while shell icon sizes are in DIPs.
-    // The entire desktop, including negative monitor offsets, shares one view.
-    using DpiFn = UINT(WINAPI*)(HWND);
-    const auto get_dpi = reinterpret_cast<DpiFn>(reinterpret_cast<void*>(
-            GetProcAddress(GetModuleHandleW(L"user32.dll"), "GetDpiForWindow")));
-    UINT dpi = get_dpi ? get_dpi(list) : 0;
-    if (!dpi) {
-        HDC dc = GetDC(list);
-        if (!dc) return {};
-        dpi = GetDeviceCaps(dc, LOGPIXELSX);
-        ReleaseDC(list, dc);
-    }
-    const int side = MulDiv(size, dpi, 96);
-    if (side <= 0) return {};
-    std::string geometry;
-    for (int i = 0; i < count && i < 2048; ++i) {
-        PITEMID_CHILD item = nullptr;
-        if (items->Item(i, &item) != S_OK || !item) continue;
-        POINT pos{};
-        const HRESULT result = items->GetItemPosition(item, &pos);
-        CoTaskMemFree(item);
-        if (result != S_OK) continue;
-        char line[64];
-        std::snprintf(line, sizeof(line), "%ld %ld %d %d\n",
-                      origin.x + pos.x, origin.y + pos.y, side, side);
-        geometry += line;
-    }
-    return geometry;
-}
-
-// A shell call can block while Explorer restarts. The worker only owns its
-// output buffer and never touches a profile or the tray window, even on exit.
-using IconResult = std::shared_ptr<std::string>;
-unsigned __stdcall read_icons(void* arg) {
-    std::unique_ptr<IconResult> result(static_cast<IconResult*>(arg));
-    using DpiContext = HANDLE(WINAPI*)(HANDLE);
-    const auto set_context = reinterpret_cast<DpiContext>(reinterpret_cast<void*>(
-            GetProcAddress(GetModuleHandleW(L"user32.dll"), "SetThreadDpiAwarenessContext")));
-    if (set_context) set_context(reinterpret_cast<HANDLE>(-4)); // PER_MONITOR_AWARE_V2
-    if (SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) {
-        **result = desktop_icons();
-        CoUninitialize();
-    }
-    return 0;
-}
-
-struct IconMonitor {
-    HANDLE worker = nullptr;
-    IconResult pending;
-    ULONGLONG due = 0;
-    bool enabled = false;
-    std::string last;
-
-    void publish(const std::string& data) {
-        if (last == data && GetFileAttributesW((folder + L"icons.txt").c_str()) != INVALID_FILE_ATTRIBUTES) return;
-        if (write_message(L"icons.txt", data)) last = data;
-    }
-
-    void poll() {
-        const bool active = GetFileAttributesW((folder + L"roam.flag").c_str()) != INVALID_FILE_ATTRIBUTES;
-        if (enabled != active) {
-            enabled = active;
-            due = 0; // discard a pending result from the previous roaming session
-            last.clear();
-            DeleteFileW((folder + L"icons.txt").c_str());
-        }
-        const ULONGLONG now = GetTickCount64();
-        if (worker) {
-            if (WaitForSingleObject(worker, 0) != WAIT_OBJECT_0) {
-                if (enabled && now > due + 3000) publish({});
-                return;
-            }
-            CloseHandle(worker);
-            worker = nullptr;
-            if (enabled && due) publish(*pending);
-            pending.reset();
-        }
-        if (!enabled || now < due) return;
-        due = now + 2000;
-        pending = std::make_shared<std::string>();
-        auto arg = new IconResult(pending);
-        worker = reinterpret_cast<HANDLE>(_beginthreadex(nullptr, 0, read_icons, arg, 0, nullptr));
-        if (!worker) {
-            delete arg;
-            pending.reset();
-            publish({});
-        }
-    }
-
-    void stop() {
-        if (worker) CloseHandle(worker);
-        worker = nullptr;
-        pending.reset();
-        if (enabled) DeleteFileW((folder + L"icons.txt").c_str());
-    }
-} icons;
-
 bool fullscreen() {
     HWND fg = GetForegroundWindow();
     if (!fg || fg == GetDesktopWindow() || fg == GetShellWindow() || !IsWindowVisible(fg) || IsIconic(fg))
@@ -465,10 +332,10 @@ void action(int command) {
     if (command == kOpen) write_message(L"desk.cmd", "open");
 }
 
-// Keep an ordinary independent window immediately above the desktop icon
-// host. Reparenting into Explorer would change DPI and input coordinates.
+// Keep an ordinary independent window immediately above the desktop host.
+// Reparenting into Explorer would change DPI and input coordinates.
 // Explorer can recreate its desktop on a monitor or wallpaper change.
-HWND icon_host() {
+HWND find_desktop_host() {
     HWND progman = GetShellWindow();
     if (progman && FindWindowExW(progman, nullptr, L"SHELLDLL_DefView", nullptr)) return progman;
     HWND worker = nullptr;
@@ -491,7 +358,7 @@ void update_layer() {
     if (!IsWindowVisible(game) || auto_hidden) return;
     if (IsIconic(game)) ShowWindowAsync(game, SW_SHOWNOACTIVATE);
     if (!IsWindow(desktop_host) || !FindWindowExW(desktop_host, nullptr, L"SHELLDLL_DefView", nullptr))
-        desktop_host = icon_host();
+        desktop_host = find_desktop_host();
     if (GetWindowLongPtrW(game, GWL_EXSTYLE) & WS_EX_TOPMOST)
         SetWindowPos(game, HWND_NOTOPMOST, 0, 0, 0, 0, flags);
     HWND after = HWND_BOTTOM;
@@ -531,7 +398,6 @@ void check(HWND window) {
     }
     was_fullscreen = full;
     update_layer();
-    icons.poll();
 }
 
 // Verify the saved PID against the registered game HWND. On Windows the engine's
@@ -601,7 +467,6 @@ LRESULT CALLBACK procedure(HWND window, UINT msg, WPARAM w, LPARAM l) {
         KillTimer(window, 1);
         KillTimer(window, 2);
         pointer_routing.stop();
-        icons.stop();
         if (hotkey) UnregisterHotKey(window, 1);
         if (tray_added) Shell_NotifyIconW(NIM_DELETE, &tray);
         if (alive() && !IsWindowVisible(game)) ShowWindow(game, SW_SHOWNOACTIVATE);

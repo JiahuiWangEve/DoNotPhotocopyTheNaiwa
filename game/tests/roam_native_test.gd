@@ -8,7 +8,6 @@ var frames:=0
 var longest_frame:=0
 var moved_open:=0.
 var moved_folded:=0.
-var detected:=0
 var tray_opens:=0
 
 func _init():
@@ -33,46 +32,9 @@ func observe(ms:int):
 		now=Time.get_ticks_msec()
 		frames+=1
 
-func try_real_contact() -> bool:
-	# Approach a free edge of a real icon. No OS mouse or keyboard input.
-	var stage=game.stage
-	var b=stage._buddies[0]
-	var radius:float=b.size.x*.40
-	for r:Rect2 in stage.roam_icons:
-		var y:=r.get_center().y
-		var foot:float=y+b.size.y*.48
-		if foot<stage._top_edge(b) or foot>stage._ground-5.:continue
-		for side in [1.,-1.]:
-			var edge:=r.end.x if side>0. else r.position.x
-			var start:float=edge+side*(radius+17.)
-			if start<stage._fit_x(b,0.) or start>stage._fit_x(b,stage._right):continue
-			if stage.dock_block.grow(75.).has_point(Vector2(start,y)):continue
-			var clear:=true
-			for item:Rect2 in stage.roam_icons:
-				if item==r:continue
-				if item.grow(radius+4.).has_point(Vector2(start,y)):
-					clear=false
-					break
-			if not clear:continue
-			for j in [1,2]:
-				var other=stage._buddies[j]
-				other.x=stage._width*(.70 if start<stage._width*.5 else .30)
-				other.target=other.x
-				other.floor_y=stage._height*(.28 if j==1 else .72)
-				other.goal_y=other.floor_y
-				other.wait=30.
-				stage._pose(other)
-			b.x=start
-			b.floor_y=foot
-			b.goal_y=foot
-			b.target=r.get_center().x
-			b.vx=0.
-			stage._pose(b)
-			var deadline:=Time.get_ticks_msec()+2000
-			while Time.get_ticks_msec()<deadline and b.icon_grace<=0.:await process_frame
-			print("Real icon bounce: travel=",absf(start-b.x),", rebound=",b.vx*side,", lift=",b.vy)
-			return b.icon_grace>0. and b.vx*side>0. and b.vy>0. and absf(b.x-start)>5.
-	return false
+func check_no_icon_files(folder:String):
+	for name in ["roam.flag","icons.txt"]:
+		check(not FileAccess.file_exists(folder.path_join(name)),"unexpected desktop icon file: "+name)
 
 func run():
 	var folder:=OS.get_environment("MILKYFROG_VERIFY").replace("\\","/")
@@ -101,16 +63,14 @@ func run():
 	for b in stage._buddies:b.wait=20.
 	game._activate("behind")
 	game._fold()
-	check(game.icon_watch and game.cfg.behind and stage._buddies.size()==3 and stage._furniture==[7],"three beans and a desk")
+	check(stage._roam and game.cfg.behind and stage._buddies.size()==3 and stage._furniture==[7],"three beans and a desk")
 	var deadline:=Time.get_ticks_msec()+5500
 	while Time.get_ticks_msec()<deadline:
 		await process_frame
-		if game.desk_ready and not stage.roam_icons.is_empty():break
-	detected=stage.roam_icons.size()
-	print("Desktop helper ready=",game.desk_ready,", visible icon rectangles=",detected,", zoom=",game.cfg.scale,", client=",root.size)
-	check(game.desk_ready and FileAccess.file_exists(folder.path_join("icons.txt")),"native helper publishes geometry")
-	if detected>0:check(await try_real_contact(),"real desktop icon collision")
-	else:print("No visible icons on this display. Skipping real contact.")
+		if game.desk_ready:break
+	print("Desktop helper ready=",game.desk_ready,", zoom=",game.cfg.scale,", client=",root.size)
+	check(game.desk_ready,"native helper ready in desktop mode")
+	check_no_icon_files(folder)
 	var started:=Time.get_ticks_msec()
 	var direction:=1.
 	var runner=stage._buddies[2]
@@ -143,17 +103,14 @@ func run():
 		check(OS.is_process_running(game.tray_pid) and game.desk_ready,"helper remained alive %d"%turn)
 		check(game.cfg.behind==FileAccess.file_exists(folder.path_join("desktop.flag")),"desktop flag matches %d"%turn)
 		check(root.mode==Window.MODE_WINDOWED and root.visible,"visible window %d"%turn)
-		if detected>0:check(not stage.roam_icons.is_empty(),"icons retained after switch %d"%turn)
-		if turn%4==1:print("Layer cycle ",turn+1,"/14, helper=",game.desk_ready,", icons=",stage.roam_icons.size())
+		check_no_icon_files(folder)
+		if turn%4==1:print("Layer cycle ",turn+1,"/14, helper=",game.desk_ready)
 	check(moved_open>80. and moved_folded>80.,"rolling with menu open and closed")
 	print("14 layer switches, tray opens=",tray_opens,", motion open/folded=",moved_open,"/",moved_folded,", sampled frames=",frames,", longest sampled frame ms=",longest_frame,", cycle ms=",Time.get_ticks_msec()-started)
 	game._goto(6)
-	game._activate("icon_bounce")
-	for frame in 60:
-		await process_frame
-		if not FileAccess.file_exists(folder.path_join("icons.txt")):break
-	check(not game.icon_watch and game.stage.roam_icons.is_empty() and not FileAccess.file_exists(folder.path_join("icons.txt")) and not FileAccess.file_exists(folder.path_join("roam.flag")),"icon monitoring cleaned up")
 	game._activate("space1")
+	check(not stage._roam,"left full desktop roaming")
+	check_no_icon_files(folder)
 	print("Native roaming check: ",failures==0,", restored ",root.size,", failures=",failures)
 	game._finish()
 	if failures>0:quit(1)

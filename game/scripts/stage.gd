@@ -136,7 +136,6 @@ class Buddy:
 	var goal_y := -1.
 	var pace_y := 0.
 	var drift_y := 0.
-	var icon_grace := 0.
 	var wait := 0.0
 	var direction := 1
 	var phase := 0.0
@@ -187,7 +186,6 @@ var _width := 700.0
 var _height := 200.0
 var _ground := 194.0
 var _roam := false
-var roam_icons:Array[Rect2]=[]
 var ui_block:=Rect2()
 var dock_block:=Rect2()
 var _right := 448.0
@@ -1125,8 +1123,6 @@ func _release(pos: Vector2) -> void:
 		b.motion = 0.95
 		b.reaction = 0.6
 		_burst(b.center, MAPLE, 4)
-		if _roam and not roam_icons.is_empty():
-			_icon_contact(b,Vector2(b.vx,b.drift_y),true,pos)
 	elif _quiet:
 		b.vy=60.*sqrt(float(FALL_SPEED[b.id]))
 		b.landing=.85
@@ -2312,40 +2308,6 @@ func _wander(b: Buddy) -> void:
 	b.wait = _rng.randf_range(1.7, 5.0)
 
 
-func _icon_contact(b:Buddy, delta:Vector2, dropped:=false, pointer:=Vector2.INF)->void:
-	# A deliberate drop can start *inside* an icon with no residual velocity.
-	# Moving the icon layout under a resting pet must not wake or pin it.
-	if b.prop>=0 or b in _actors or _quiet:return
-	if not dropped and (b.icon_grace>0. or delta.is_zero_approx()):return
-	var foot:=Vector2(b.x,b.floor_y)
-	var center:=foot-Vector2(0.,b.size.y*.48+b.y)
-	var radii:=b.size*Vector2(.44,.45)
-	for rect in roam_icons:
-		var direct:=dropped and rect.has_point(pointer)
-		if not direct and not rect.grow(maxf(radii.x,radii.y)).has_point(center):continue
-		var nearest:=center.clamp(rect.position,rect.end)
-		var overlap:=(center-nearest)/radii
-		if overlap.length_squared()>1. and not direct:continue
-		var normal:=(overlap/radii).normalized()
-		if normal.is_zero_approx():
-			normal=(center-rect.get_center()).normalized()
-			if normal.is_zero_approx():normal=Vector2.RIGHT if b.x<_right*.5 else Vector2.LEFT
-		if not dropped and normal.dot(delta)>=0.:continue
-		var direction:=delta.normalized().bounce(normal) if normal.dot(delta)<0. else normal
-		var kick:=clampf(Vector2(b.vx,b.drift_y if dropped else b.pace_y).length()*.84,182.,445.)
-		b.vx=direction.x*kick
-		b.drift_y=direction.y*kick
-		b.vy=188.*sqrt(float(FALL_SPEED[b.id]))
-		b.motion=.50
-		b.icon_grace=.86
-		b.wait=.15
-		b.target=b.x
-		b.goal_y=b.floor_y
-		b.landing=.8
-		if b.id in [7,17]:b.squeeze_speed=1.4
-		_hit_flash(nearest)
-		return
-
 func _pursue(b:Buddy,dt:float,previous:Vector2) -> void:
 	# Aim at bodies, not shadows. Re-evaluate each step, so dragging a target
 	# away or removing it from the roster never leaves a stale destination.
@@ -2393,7 +2355,6 @@ func _live(b: Buddy, dt: float) -> void:
 	var old_floor:=b.floor_y
 	var previous_velocity:=Vector2(b.vx,b.pace_y)
 	b.pace_y=0.
-	b.icon_grace=maxf(0.,b.icon_grace-dt)
 	b.impact_cooldown = maxf(0.0, b.impact_cooldown - dt)
 	b.reaction = maxf(b.reaction - dt, 0)
 	b.message_time = maxf(b.message_time - dt, 0)
@@ -2561,7 +2522,6 @@ func _live(b: Buddy, dt: float) -> void:
 				_wander(b)
 	if _roam:
 		b.pace_y=(b.floor_y-old_floor)/maxf(.001,dt)
-		if not roam_icons.is_empty():_icon_contact(b,Vector2(b.x-old_x,b.floor_y-old_floor))
 	_step_jump(b,dt,ai)
 
 
