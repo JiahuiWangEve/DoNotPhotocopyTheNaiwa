@@ -41,6 +41,8 @@ const HIDDEN := [14, 15, 17]
 # Only ACTIVE participates in play. Its order gives the display numbers.
 const ACTIVE := [0,9,15,2,1,7,6,16,5,14,3,13,17,11]
 const MAX_CAST := 10
+const MAX_ROAM_CAST := 30
+const DEFAULT_ROAM_LIMIT := 10
 const DEFAULT_LIMIT := 5
 const MAX_FURNITURE := 8
 const FURNITURE_STEP := 20
@@ -454,9 +456,12 @@ func _ids(values: Array, allowed: Array, limit: int, allow_duplicates := false) 
 			break
 	return result
 
-func _cast_limit(value: Variant, fallback: int) -> int:
+static func cast_limit_for(space:int) -> int:
+	return MAX_ROAM_CAST if space==3 else MAX_CAST
+
+func _cast_limit(value: Variant, fallback: int, space:=1) -> int:
 	if typeof(value) not in [TYPE_INT, TYPE_FLOAT] or value != int(value): return fallback
-	return clampi(int(value), 1, MAX_CAST)
+	return clampi(int(value), 1, cast_limit_for(space))
 
 func _restore_space(ui: Dictionary) -> void:
 	# The former compact space (2) now opens in the desk corner (1).
@@ -467,9 +472,9 @@ func _restore_space(ui: Dictionary) -> void:
 	var previous := _cast_limit(ui.get("limit"), DEFAULT_LIMIT)
 	var limits: Dictionary = ui.limits if ui.get("limits") is Dictionary else {}
 	ui.limits = {
-		"0": _cast_limit(limits.get("0"), previous),
+		"0": _cast_limit(limits.get("0"), previous, 0),
 		"1": _cast_limit(limits.get("1"), previous),
-		"3": _cast_limit(limits.get("3"), MAX_CAST)
+		"3": _cast_limit(limits.get("3"), DEFAULT_ROAM_LIMIT, 3)
 	}
 	ui.limit = ui.limits[str(ui.space)]
 	if not ui.get("hide_ui") is bool: ui.hide_ui = false
@@ -529,7 +534,7 @@ func switch_space(space:int) -> bool:
 	ui.furniture_positions=layout.positions
 	return true
 
-func _restore_traits() -> void:
+func _restore_traits(version:int) -> void:
 	# Only keep purchases for discovered species and recognised personalities.
 	var owned := {}
 	for id in ACTIVE:
@@ -544,6 +549,8 @@ func _restore_traits() -> void:
 		ui.erase("cast_traits")
 		return
 	var old_traits: Array = ui.cast_traits if ui.get("cast_traits") is Array else []
+	# Old saves had no large reserve. The visible layout never trims a v6 roster.
+	var roster_capacity:=MAX_ROAM_CAST if version>=6 else MAX_CAST
 	var cast: Array = []
 	var cast_traits: Array = []
 	for slot in ui.cast.size():
@@ -558,7 +565,7 @@ func _restore_traits() -> void:
 			trait_id = int(chosen)
 		cast.append(id)
 		cast_traits.append(trait_id)
-		if cast.size()>=MAX_CAST:break
+		if cast.size()>=roster_capacity:break
 	ui.cast = cast
 	ui.cast_traits = cast_traits
 
@@ -611,7 +618,7 @@ func _restore(saved: Dictionary) -> void:
 	for key in data.tried.keys():
 		if not _by_pair.has(key):data.tried.erase(key)
 	_restore_space(data.ui)
-	_restore_traits()
+	_restore_traits(old_version)
 	if data.ui.has("stories"):
 		data.ui.stories = _ids(data.ui.stories,range(20),20) if data.ui.stories is Array else []
 	if data.last_id not in ACTIVE: data.last_id=0

@@ -89,6 +89,7 @@ const ACTS := [
 
 const Temper := preload("res://scripts/temper.gd")
 const MAX_CAST := preload("res://scripts/model.gd").MAX_CAST
+const MAX_ROAM_CAST := preload("res://scripts/model.gd").MAX_ROAM_CAST
 const MAX_FURNITURE := preload("res://scripts/model.gd").MAX_FURNITURE
 
 class Buddy:
@@ -341,8 +342,9 @@ func set_furniture_layout(positions:Dictionary) -> void:
 func sync_cast(ids: Array, placed: Array, traits: Array=[]) -> void:
 	var fresh: Array[Buddy] = []
 	var old := _buddies.duplicate()
+	var capacity:=MAX_ROAM_CAST if _roam else MAX_CAST
 	for slot in ids.size():
-		if fresh.size() >= MAX_CAST:
+		if fresh.size() >= capacity:
 			break
 		var id := int(ids[slot])
 		if id < 0 or id >= HEIGHTS.size():
@@ -526,6 +528,10 @@ func _layout() -> void:
 		_prop_boxes = old_boxes
 	if drag_prop_index < 0:
 		_fit_props()
+	if _roam and not resized and not known.is_empty():
+		for newcomer in arrivals:
+			_space_arrival(newcomer,known)
+			known.append(newcomer)
 	if not known.is_empty() and not resized and not _roam:
 		# Touching silhouettes can share transparent corners. Adding a pet
 		# must never shrink two actors just because their bounds intersect.
@@ -571,6 +577,35 @@ func _layout() -> void:
 			_pose(b)
 
 
+func _space_arrival(b:Buddy,others:Array[Buddy]) -> void:
+	# A growing roster keeps its old positions. Try dispersed locations rather
+	# than repeatedly spawning in the last slot at the right edge.
+	var best:=Vector2(b.x,b.floor_y)
+	var score:=-INF
+	var left:=_fit_x(b,0.)
+	var top:=_top_edge(b)
+	for n in 36:
+		var u:=fposmod(.5+.754877666*(n+others.size()),1.)
+		var v:=fposmod(.5+.569840291*(n+others.size()),1.)
+		var spot:=Vector2(lerpf(left,_right-left,u),lerpf(top,_ground,v))
+		var center:=spot-Vector2(0.,b.size.y*.5)
+		if dock_block.intersects(Rect2(center-b.size*.5,b.size)):continue
+		var gap:=INF
+		for other in others:
+			var delta:=center-Vector2(other.x,other.floor_y-other.size.y*.5)
+			gap=minf(gap,delta.length()-(other.size.length()+b.size.length())*.5)
+			if gap<=score:break
+		if gap>score:
+			best=spot
+			score=gap
+	b.home=best.x
+	b.x=best.x
+	b.previous_x=b.x
+	b.target=b.x
+	b.floor_y=best.y
+	b.goal_y=b.floor_y
+
+
 func _resize_actor(b: Buddy) -> void:
 	var texture: Texture2D = _tex[b.id] if b.id < _tex.size() else null
 	var ratio := 0.84 if not texture else texture.get_width() / float(texture.get_height())
@@ -595,36 +630,6 @@ func hit_rects() -> Array[Rect2]:
 		result.append(b.box.grow(3))
 	return result
 
-func visible_bounds() -> Array[Rect2]:
-	var result:Array[Rect2]=[]
-	if _held!=null or drag_prop_index >= 0:
-		result.append(Rect2(0,0,_width,_height))
-		return result
-	for p in _prop_boxes:result.append(p.grow(4))
-	for b in _buddies:
-		var margin:=7.0 if b.motion>0 or b.celebrating>0 else 3.0
-		if b.mood.mode in ["angry","happy"] and not _quiet: margin=23.
-		if b.icon!="" or b.mirror or b.sleep or b.id in [14,17] or _focus_glow(b)>0:margin=25.0
-		# Rolling poses have an opaque contour for support and a wider
-		# transformed quad for drawing. Keep both inside the window region.
-		var painted:=b.box.merge(b.collider) if b.collider.has_area() else b.box
-		result.append(painted.grow(margin))
-		var shadow_width:=maxf(b.size.x,_art_size(b).x)
-		result.append(Rect2(b.center.x-shadow_width*.62,_floor_y(b)-8,shadow_width*1.24,15))
-		if b.message_time>0:
-			var tw:=_font.get_string_size(b.message,HORIZONTAL_ALIGNMENT_LEFT,-1,13).x+32
-			var bx:=clampf(b.center.x-tw*0.5,0,_right-tw)
-			result.append(Rect2(bx,maxf(0,b.box.position.y-43),tw,51))
-	if not _puffs.is_empty():
-		var clouds:Dictionary={}
-		for puff in _puffs:
-			var group:=floori(puff.p.x/105.0)
-			var dot:=Rect2(puff.p-Vector2(12,12),Vector2(24,24))
-			clouds[group]=clouds[group].merge(dot) if clouds.has(group) else dot
-		for p in clouds.values():result.append(p)
-	return result
-
-
 func _bitmap(texture:Texture2D) -> BitMap:
 	# One native bit per source pixel. Even the 425 animation frames use just
 	# three shared masks. Never fetch pixels from the renderer in a pair test.
@@ -645,7 +650,8 @@ func _actor_frame(b:Buddy, moving:bool) -> Texture2D:
 			if b.fallen>0.: return _poses.mini_fall
 			# Keep the same single-foot pose through the grounded part of each stride.
 			var mid_jump:=b.y>.1 or b.vy>0. or b.jump_offset>.1 or (b in _actors and b.above>1.)
-			if moving or mid_jump or (b==_held and _dragging) or (b.prop in [1,2] and b.use_time>0.):
+			var rolling:=_roam and b.mood.mode=="angry" and b.prop<0 and b.motion<=0. and b!=_held and b not in _actors
+			if not rolling and (moving or mid_jump or (b==_held and _dragging) or (b.prop in [1,2] and b.use_time>0.)):
 				return _poses.mini_air
 		if b.mood.mode=="angry" and b.use_time<=0. and b not in _actors:
 			match b.id:
@@ -1560,7 +1566,8 @@ func _process(delta: float) -> void:
 	_poll_prop_drag(mouse)
 	if _held != null and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and Time.get_ticks_msec() - _last_move_ms > 160:
 		_release(mouse)
-	_hover = _actor_at(mouse)
+	# Local motion events can stop while the cursor is over the desktop.
+	_hover = null if get_window().get_flag(Window.FLAG_MOUSE_PASSTHROUGH) else _actor_at(mouse)
 	_prop_time = maxf(0, _prop_time - dt)
 	_advance_scene(dt)
 	var steps:=_contact_steps(dt)
@@ -1594,7 +1601,10 @@ func _contact_steps(dt:float)->int:
 	if _quiet or _scene==0 or _buddies.size()<2: return 1
 	var speed:=0.0
 	var leap_speed:=0.
-	var stride:=4.0
+	# Don't make every one of 30 full-sized pets run tiny substeps just
+	# because one is bouncing. Still sample at least four times per body.
+	var crowded:=_roam and _buddies.size()>MAX_CAST
+	var stride:=7. if crowded else 4.
 	for b in _buddies:
 		if b==_held: continue
 		if b.id==16 and b.idle_age>=0.:
@@ -1602,8 +1612,10 @@ func _contact_steps(dt:float)->int:
 			# speed still reads zero. Do not skip a pet on landing.
 			leap_speed=maxf(leap_speed,_leap_step_speed(b,dt))
 		else:
-			speed=maxf(speed,Vector2(b.vx,b.vy).length()+0.5*b.size.length()*absf(b.spin))
-		stride=minf(stride,maxf(1.0,0.18*minf(b.size.x,b.size.y)))
+			var velocity:=Vector2(b.vx,b.vy)
+			if _roam:velocity.y=absf(b.vy)+maxf(absf(b.pace_y),absf(b.drift_y))
+			speed=maxf(speed,velocity.length()+0.5*b.size.length()*absf(b.spin))
+		stride=minf(stride,maxf(1.0,(.25 if crowded else .18)*minf(b.size.x,b.size.y)))
 	var leap_steps:=clampi(ceili(leap_speed*dt/stride),1,12)
 	return maxi(leap_steps,clampi(ceili(speed*dt/stride),1,64))
 
@@ -2020,8 +2032,12 @@ func _resolve_depth(a:Buddy,b:Buddy,sideways:float)->bool:
 	if a.inverse_mass+b.inverse_mass<=0.:return false
 	var first:=a if a.collider.get_center().y<b.collider.get_center().y else b
 	var last:=b if first==a else a
-	var contact:=_alpha_contact(first,last,sideways,true)
-	if contact.x<=0. or contact.x>=sideways:return false
+	# A glancing pixel on a turning wing or paw can be shallower in X even
+	# during a straight vertical charge. Use the full contact depth in that case.
+	var rush:=(first.mood.mode=="angry" or last.mood.mode=="angry") and first.pace_y-last.pace_y>maxf(10.,2.*absf(first.vx-last.vx))
+	var contact:=_alpha_contact(first,last,INF if rush else sideways,true)
+	if contact.x<=0. or (contact.x>sideways and not rush):return false
+	if contact.x==sideways and first.pace_y-last.pace_y<=absf(first.vx-last.vx):return false
 	var up:=maxf(0.,first.floor_y-_top_edge(first)) if first.inverse_mass>0. else 0.
 	var down:=maxf(0.,_ground-last.floor_y) if last.inverse_mass>0. else 0.
 	if up+down<contact.x:return false
@@ -2033,12 +2049,14 @@ func _resolve_depth(a:Buddy,b:Buddy,sideways:float)->bool:
 		var impulse:=(1.74 if lively else 1.08)*closing/total
 		var va:=first.pace_y-impulse*first.inverse_mass
 		var vb:=last.pace_y+impulse*last.inverse_mass
-		var hit_a:=lively and first.mood.mode=="angry" and first.pace_y>10.
-		var hit_b:=lively and last.mood.mode=="angry" and last.pace_y< -10.
+		var hit_a:=lively and first.mood.mode=="angry" and first.pace_y>10. and first.impact_cooldown<=0.
+		var hit_b:=lively and last.mood.mode=="angry" and last.pace_y< -10. and last.impact_cooldown<=0.
 		for pet in [first,last]:
 			if pet.inverse_mass<=0.:continue
 			var direction:=-1 if pet==first else 1
+			var sideways_speed:float=pet.vx
 			_collision_response(pet,pet.vx,direction,closing,lively)
+			if hit_a or hit_b:pet.vx=sideways_speed*.4
 			pet.drift_y=clampf(va if pet==first else vb,-345.,345.)
 			pet.motion=maxf(pet.motion,.18)
 		if lively:
@@ -2116,6 +2134,11 @@ func _resolve_contacts(dt:float)->void:
 		return a.get_instance_id()<b.get_instance_id())
 	# No reserved landing slots. An airborne actor can pass over a shorter
 	# neighbour and still touch a third actor. Revisit only moved pairs.
+	# Bodies are ordered by previous X. On the first pass we can stop once
+	# even the widest leftward reach is out of range. Any later correction
+	# is revisited using the moved set below.
+	var max_reach:=0.
+	for body in bodies:max_reach=maxf(max_reach,body.previous_x-body.collider.position.x)
 	var moved:=0
 	var yielded_right:=0
 	var yielded_left:=0
@@ -2125,6 +2148,7 @@ func _resolve_contacts(dt:float)->void:
 		var changed:=0
 		for i in bodies.size()-1:
 			for j in range(i+1,bodies.size()):
+				if iteration==0 and bodies[j].previous_x>bodies[i].collider.end.x+max_reach:break
 				var pair:=(1<<i)|(1<<j)
 				if iteration>0 and (moved&pair)==0: continue
 				var a:=bodies[i]
@@ -2226,9 +2250,9 @@ func _wander(b: Buddy) -> void:
 	b.activity = 0
 	b.goal_y=b.floor_y
 	if b.mood.mode=="angry":
-		# Pace toward the far side. A collision still overrides this walk.
+		# Roaming anger is steered every step in _live, even mid-walk.
+		if _roam:return
 		b.target=_fit_x(b,b.x+(204. if b.x<_right*.5 else -204.))
-		if _roam:b.goal_y=clampf(b.floor_y+_rng.randf_range(-230.,230.),_top_edge(b),_ground)
 		b.wait=.72
 		return
 	if b.id in [0,1,2,6,11,16] and _clock>=b.next_idle and _start_idle(b):
@@ -2322,11 +2346,52 @@ func _icon_contact(b:Buddy, delta:Vector2, dropped:=false, pointer:=Vector2.INF)
 		_hit_flash(nearest)
 		return
 
+func _pursue(b:Buddy,dt:float,previous:Vector2) -> void:
+	# Aim at bodies, not shadows. Re-evaluate each step, so dragging a target
+	# away or removing it from the roster never leaves a stale destination.
+	var nearest:=INF
+	var aim:=Vector2.ZERO
+	var center:=Vector2(b.x,b.floor_y-b.size.y*.5-b.y)
+	b.activity=0
+	b.nap_after_crawl=false
+	if b.impact_cooldown<=0.:
+		for other in _buddies:
+			if other==b or other==_held or other.use_time>0. or other in _actors or _passing(b,other):continue
+			var point:=other.collider.get_center()
+			var d:=point.distance_squared_to(center)
+			if d<nearest:
+				nearest=d
+				aim=point
+	if nearest==INF:
+		b.vx=0.
+		b.roll=move_toward(b.roll,0.,dt*8.)
+	else:
+		var here:=Vector2(b.x,b.floor_y)
+		var goal:=Vector2(_fit_x(b,aim.x),clampf(aim.y+b.size.y*.5+b.y,_top_edge(b),_ground))
+		var direction:=here.direction_to(goal)
+		var speed:=clampf(Vector2(_width,_height).length()*.16,240.,420.)
+		var travel:=minf(speed,maxf(0.,previous.dot(direction))+1250.*dt)*dt
+		var next:=here.move_toward(goal,travel)
+		var delta:=next-here
+		if absf(direction.x)>.08:b.direction=1 if direction.x>0. else -1
+		b.x=next.x
+		b.floor_y=next.y
+		b.vx=delta.x/maxf(.00001,dt)
+		# A vertical approach still turns a full revolution. Keep the sign
+		# near vertical so small changes to the target don't flip the sprite.
+		var radius:=maxf(26.,b.size.y*.45)
+		b.roll=wrapf(b.roll+b.direction*delta.length()/radius,-PI,PI)
+	b.target=b.x
+	b.goal_y=b.floor_y
+	b.wait=.45
+
+
 func _live(b: Buddy, dt: float) -> void:
 	if b.laugh_time >= 0.0:
 		return
 	b.previous_x = b.x
 	var old_floor:=b.floor_y
+	var previous_velocity:=Vector2(b.vx,b.pace_y)
 	b.pace_y=0.
 	b.icon_grace=maxf(0.,b.icon_grace-dt)
 	b.impact_cooldown = maxf(0.0, b.impact_cooldown - dt)
@@ -2356,6 +2421,9 @@ func _live(b: Buddy, dt: float) -> void:
 	var right := _fit_x(b, _right)
 	var lower := minf(old_x, left)
 	var upper := maxf(old_x, right)
+	var chase:=_roam and b.mood.mode=="angry" and b.prop<0 and not _quiet and ai<0 and b.motion<=0.
+	if not chase and b.id not in [2,6] and b.roll!=0.:
+		b.roll=move_toward(b.roll,0.,dt*8.)
 	if ai >= 0:
 		var next := _marks[ai]
 		var t := clampf((_age - 1.0) / 4.0, 0.0, 1.0)
@@ -2400,6 +2468,8 @@ func _live(b: Buddy, dt: float) -> void:
 			b.target = b.x
 	elif b.use_time > 0.0:
 		_tick_visit(b,dt)
+	elif chase:
+		_pursue(b,dt,previous_velocity)
 	elif b.mood.mode=="lazy" and b.prop<0:
 		b.goal_y=b.floor_y
 		b.vx=move_toward(b.vx,0.,320.*dt)
@@ -2942,7 +3012,7 @@ func _pose(b: Buddy) -> void:
 	if b.id==0 and b.frame and b.frame==_poses.get("frog_fury"):
 		b.flip=b.direction<0
 		b.icon=""
-		if b.y<=0. and b!=_held: b.lean*=.25 if moving else .08
+		if b.y<=0. and b!=_held: b.lean=b.roll+(b.lean-b.roll)*(.25 if moving else .08)
 	b.squish=Vector2.ONE
 	if b.id==11 and b.idle_age>=0.:
 		var age:=b.idle_age
@@ -2964,9 +3034,12 @@ func _pose(b: Buddy) -> void:
 	var ext := Vector2(size.x * c + size.y * s, size.x * s + size.y * c)
 	var support := sqrt(pow(size.y * c, 2) + pow(size.x * s, 2))
 	b.center = Vector2(b.x + dx, _floor_y(b) - b.above - support * 0.5 + b.landing * 2.2)
-	if b!=_held and size.x>b.size.x+1. and (b.frame!=_tex[b.id] or b.id in [7,17]):
+	if b!=_held and ((_roam and b.roll!=0.) or (size.x>b.size.x+1. and (b.frame!=_tex[b.id] or b.id in [7,17]))):
 		var margin:=minf(_right*.5,ext.x*.5+1.)
 		b.center.x=clampf(b.center.x,margin,_right-margin)
+		if _roam and b.roll!=0.:
+			var half:=minf(_height*.5,ext.y*.5+1.)
+			b.center.y=clampf(b.center.y,half,_height-half)
 	b.box = Rect2(b.center - ext * 0.5, ext)
 	var seat := _seat_index(b)
 	if seat >= 0:

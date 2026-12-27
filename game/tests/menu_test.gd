@@ -58,17 +58,20 @@ func _check_drag(key:String,dir:int):
 		b.target=b.x
 		game.stage._pose(b)
 		await _settle()
-		var ratio:=Vector2(root.size)/Vector2(root.content_scale_size)
 		for frac in [.12,.56,.83]:
-			var pt:Vector2=(game.stage.position+Vector2(frac*game.desk_width,60))*ratio
-			_check(Geometry2D.is_point_in_polygon(pt,game.last_mask),"full strip stays visible during "+key)
+			var pt:Vector2=game.stage.position+Vector2(frac*game.desk_width,60)
+			_check(game._wants_pointer(pt) and root.mouse_passthrough_polygon.is_empty(),"unclipped during "+key)
 	game.drag_point=DisplayServer.mouse_get_position()
 	await _settle()
 	_press(p,false)
 	await _settle()
 	_check(not game.drag_window and original==root.position,"window drag released "+key)
-	var gap:Vector2=(game.stage.position+Vector2(game.desk_width-45,25))*Vector2(root.size)/Vector2(root.content_scale_size)
-	_check(not Geometry2D.is_point_in_polygon(gap,game.last_mask),"empty pixels pass through after "+key)
+	var gap:Vector2=game.stage.position+Vector2(game.desk_width-45,25)
+	game._update_pointer(gap)
+	_check(root.get_flag(Window.FLAG_MOUSE_PASSTHROUGH),"empty pixels pass through after "+key)
+	game._update_pointer(game.dock_rect().get_center())
+	_check(not root.get_flag(Window.FLAG_MOUSE_PASSTHROUGH),"dock accepts input after "+key)
+	game._update_pointer()
 
 func _check_parent_drop():
 	var b=game.stage._buddies[0]
@@ -76,11 +79,12 @@ func _check_parent_drop():
 	var dest:Vector2=game.hits.nursery.get_center()
 	_check(game.stage.nursery_box.has_point(dest-game.stage.position),"avatar and nursery drop coincide")
 	_press(from+game.stage.position,true)
+	_check(game._wants_pointer(Vector2.ZERO),"keep mouse capture away from dragged pet")
 	var motion:=InputEventMouseMotion.new()
 	motion.position=dest
 	motion.button_mask=MOUSE_BUTTON_MASK_LEFT
 	root.push_input(motion,true)
-	_check(game.stage._dragging and game.stage.visible_bounds()==[Rect2(0,0,game.desk_width,200)],"moving pet keeps whole strip visible")
+	_check(game.stage._dragging and root.mouse_passthrough_polygon.is_empty(),"drag keeps the canvas unclipped")
 	_press(dest,false)
 	await _settle()
 	_check(game.show_panel and game.page==0 and game.d.source==b.id,"avatar accepted a parent")
@@ -179,5 +183,24 @@ func _run() -> void:
 	root.push_input(mouse,true)
 	await _settle()
 	_check(game.show_panel and game.hits.has("hide_ui") and game.stage._prop_boxes.size()==1,"right click recovers the menu and furniture")
+	game._fold()
+	var stage=game.stage
+	stage.set_process(false)
+	stage.sync_cast([],[])
+	stage.sync_cast(game.model.ACTIVE,[])
+	_check(stage._buddies.size()==14,"full family on one canvas")
+	for pet in stage._buddies:
+		for angle in [0.,.86,2.1]:
+			pet.roll=angle
+			stage._pose(pet)
+			var point:Vector2=pet.collider.get_center()
+			if stage._actor_at(point)!=pet:
+				for f in [.25,.35,.65,.75]:
+					point.y=pet.collider.position.y+pet.collider.size.y*f
+					if stage._actor_at(point)==pet:break
+			game._update_pointer(point)
+			_check(stage._actor_at(point)==pet and not root.get_flag(Window.FLAG_MOUSE_PASSTHROUGH),"opaque pet %d, roll %.2f"%[pet.id,angle])
+			game._update_pointer(Vector2(2,2))
+			_check(root.get_flag(Window.FLAG_MOUSE_PASSTHROUGH) and root.mouse_passthrough_polygon.is_empty(),"transparent desktop, no clipping %d"%pet.id)
 	print("Milkyfrog menu checks: %d, failures: %d"%[checks,errors])
 	quit(errors)

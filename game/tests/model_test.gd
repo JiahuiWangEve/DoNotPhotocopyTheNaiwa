@@ -427,6 +427,15 @@ func _test_spaces() -> void:
 	ui=m.data.ui
 	check(ui.space==1 and ui.limit==10 and ui.limits=={"0":1,"1":10,"3":10},"sanitize invalid modes and limits")
 	check(not ui.hide_ui and ui.icon_bounce,"ignore invalid toggle types")
+	m.setup("")
+	var oversized:Array=[]
+	oversized.resize(34)
+	oversized.fill(0)
+	m._restore({"version":6,"counts":[40],"ui":{"space":3,"limit":27,"limits":{"0":25,"1":25,"3":101},
+		"cast":oversized}})
+	ui=m.data.ui
+	check(ui.limit==30 and ui.limits=={"0":10,"1":10,"3":30},"only roaming allows up to thirty")
+	check(ui.cast.size()==30 and ui.cast_traits.size()==30,"bound oversized roaming roster and align traits")
 	var path:=ProjectSettings.globalize_path("res://tests/space-%d-%d.tmp"%[OS.get_process_id(),Time.get_ticks_usec()])
 	var file:=FileAccess.open(path,FileAccess.WRITE)
 	if file==null:
@@ -450,6 +459,19 @@ func _test_spaces() -> void:
 	check(ui.hide_ui and not ui.icon_bounce,"toggles persist across relaunch")
 	check(ui.cast.size()==10 and ui.cast_traits==[1,0,1,0,1,0,1,0,1,1],"visible limit does not trim reserve or equipped traits")
 	check(m.data.progress==30.,"v5 progress not converted twice")
+	m.data.counts[0]=30
+	ui.limits["3"]=30
+	ui.limit=30
+	ui.cast.resize(30)
+	ui.cast.fill(0)
+	ui.cast_traits.resize(30)
+	ui.cast_traits.fill(0)
+	ui.cast_traits[29]=1
+	check(m.switch_space(1) and m.save(),"save all thirty while showing only one")
+	m.setup(path)
+	ui=m.data.ui
+	check(ui.limit==1 and ui.cast.size()==30 and ui.cast_traits[29]==1,"hidden slots and last personality survive restart")
+	check(m.switch_space(3) and ui.limit==30 and ui.cast.size()==30,"switching back restores all thirty")
 	for suffix in ["", ".bak", ".new"]:
 		if FileAccess.file_exists(path+suffix):DirAccess.remove_absolute(path+suffix)
 

@@ -1,5 +1,5 @@
 Milkyfrog   /   Please Don't Photocopy Milkyfrog
-Windows x64, version 1.8.1
+Windows x64, version 1.8.2
 
 Extract the entire archive and open Milkyfrog.exe. Keep MilkyDesk.exe beside it for the tray, startup shortcut, desktop icon collisions and other Windows features. No installation or internet connection is needed. Choose EN at the bottom of the sidebar for English.
 
@@ -29,7 +29,9 @@ Desktop settings
 
 Corner keeps pets in a compact group. Walk lets them wander across the screen in a row. Drag the title area or the four dots on the dock to move either layout.
 
-In Free roam, pets wander across the selected monitor's work area. Drag pets and furniture anywhere in that area. Each layout remembers its own furniture, positions and pet limit (1 to 10). Purchases are shared across layouts.
+In Free roam, drag pets and furniture anywhere in the selected monitor's work area. Angry pets roll toward the nearest companion and try to knock them away. Pets in your hand or using furniture are safe from pursuit.
+
+Each layout remembers its own furniture, positions and pet limit. Purchases are shared. Corner and Walk allow up to 10 pets. Free roam defaults to 10 and supports up to 30. Hold Shift while clicking the limit buttons in Free roam to adjust by five. Add your extra pets in Family.
 
 Turn on Bounce off desktop icons in Free roam to let pets bounce off shortcuts. The game asks Windows Explorer for icon positions and sizes only. It does not read file names or contents, open shortcuts or move them. If Explorer cannot provide icon positions, pets keep roaming.
 

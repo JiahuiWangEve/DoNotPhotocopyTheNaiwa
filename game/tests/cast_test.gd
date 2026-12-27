@@ -138,9 +138,10 @@ func _run() -> void:
 	var ten := [0,0,0,0,0,0,0,0,0,0]
 	expected(ten,"ten independent members from one species, excess placement blocked")
 	_round_trip(ten)
-	check(game.cfg.limit == 10,"maximum retained on relaunch")
+	check(game.cfg.limit == 10,"personal limit retained on relaunch")
+	_layout_limit(0,10)
 	game.stage.sync_cast(ten + [2,7],game.d.placed)
-	expected(ten,"stage enforces limit on excess entries")
+	expected(ten,"strip stage still enforces limit on excess entries")
 	_layout_limit(0,3)
 	expected(ten,"lowering the limit hides the last seven slots")
 	_round_trip(ten)
@@ -149,7 +150,7 @@ func _run() -> void:
 	expected(ten,"switching back restores all ten")
 	game.model.set_pair(0,9)
 	game.model.tick(game.model.duration())
-	expected([15,0,0,0,0,0,0,0,0,0],"discovery at hard limit replaces last member only")
+	expected([15]+ten,"discovery at personal limit keeps all ten in roster")
 	_layout_limit(1,5)
 	_load_roster([0,0,0])
 	game.model.set_pair(9,9)
@@ -158,9 +159,40 @@ func _run() -> void:
 	game._pin(0)
 	expected([0,0,0,2],"pin preserves existing copies")
 	_test_traits()
+	_test_roaming_limit()
 	game.free()
 	print("Milkyfrog cast checks: %d, failures: %d"%[checks,failures])
 	quit(1 if failures else 0)
+
+func _test_roaming_limit() -> void:
+	game.stage.configure(1600,900,"zh",false,false,0,0.,true)
+	_layout_limit(Game.ROAM,30)
+	game.d.counts[0]=29
+	game.d.counts[9]=2
+	game.d.traits["0/1"]=true
+	var copies:Array=[]
+	copies.resize(29)
+	copies.fill(0)
+	_load_roster(copies.duplicate())
+	game._change_cast(0,true)
+	expected(copies,"no unowned thirtieth copy")
+	game._change_cast(9,true)
+	game._change_cast(9,true)
+	var full:=copies+[9]
+	expected(full,"a thirtieth member can join, a thirty-first cannot")
+	game.stage.sync_cast(full+[9],game.d.placed)
+	expected(full,"stage enforces roaming cap")
+	game.cfg.cast_traits[28]=1
+	game.stage.configure(864,200,"zh",false,false,0,0.)
+	_layout_limit(1,5)
+	_round_trip(full)
+	game.stage.configure(1600,900,"zh",false,false,0,0.,true)
+	_layout_limit(Game.ROAM,30)
+	expected(full,"all thirty return from a five-pet corner")
+	check(game.stage._buddies[28].trait_id==1,"reserve personality matched to the same slot")
+	game._print_cast(2,true)
+	game._sync_cast()
+	expected([2]+copies,"discovery at the hard limit replaces only the very last member")
 
 func _test_traits() -> void:
 	_layout_limit(1,8)

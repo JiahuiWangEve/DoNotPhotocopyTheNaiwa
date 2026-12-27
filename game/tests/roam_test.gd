@@ -15,6 +15,88 @@ func check(ok:bool, why:String):
 		printerr("Roam failed: ",why)
 		failures+=1
 
+func _place(s,b,p:Vector2):
+	b.x=p.x
+	b.previous_x=p.x
+	b.target=p.x
+	b.floor_y=p.y
+	b.goal_y=p.y
+	b.wait=60.
+	s._pose(b)
+
+func _advance(s):
+	const DT:=1./60.
+	s._clock+=DT
+	s._update_moods(DT)
+	var steps:int=s._contact_steps(DT)
+	for part in steps:s._simulate(DT/steps,DT/steps)
+
+func _check_vertical(s,target_id:int,x:float,y:float):
+	s._clock=0.
+	s.sync_cast([0,target_id],[])
+	var angry=s._buddies[0]
+	var other=s._buddies[1]
+	_place(s,angry,Vector2(x,y))
+	_place(s,other,Vector2(x,y+450.))
+	s.set_mood(0,"angry")
+	var rolled:=false
+	for frame in 360:
+		_advance(s)
+		if angry.impact_count>0:break
+		rolled=rolled or cos(angry.lean)<0.
+	check(rolled,"angry frog visibly rolls towards %d on a vertical approach"%target_id)
+	check(other.impact_count>0 and other.drift_y>0.,"vertical pursuit strikes %d downwards"%target_id)
+	s.sync_cast([],[])
+
+func _check_pursuit(s):
+	s._rng.seed=182
+	_check_vertical(s,0,450.,250.)
+	# A narrow first contact with the smaller bean still carries
+	# downward momentum, even when the horizontal overlap is smaller.
+	s._rng.seed=186
+	_check_vertical(s,6,600.,265.)
+
+	# Already heading left. The closest pet in X is much farther away in Y.
+	s.sync_cast([9,9,9],[])
+	var angry=s._buddies[0]
+	var other=s._buddies[1]
+	var far=s._buddies[2]
+	_place(s,angry,Vector2(580,260))
+	_place(s,other,Vector2(880,510))
+	_place(s,far,Vector2(555,840))
+	angry.target=80.
+	angry.vx=-66.
+	s.set_mood(0,"angry")
+	for frame in 360:
+		if frame==15:other.target=1100.
+		_advance(s)
+		if angry.impact_count>0:break
+	check(angry.x>580. and angry.floor_y>260.,"anger redirects a walk diagonally across the desktop")
+	check(other.impact_count>0 and far.impact_count==0,"nearest moving pet in two dimensions is hit first")
+
+	# As soon as the nearest candidate starts a visit it can be passed through.
+	s.sync_cast([],[])
+	s.set_furniture_layout({"8":[.3,.54]})
+	s.sync_cast([9,9,9],[8])
+	angry=s._buddies[0]
+	var guest=s._buddies[1]
+	other=s._buddies[2]
+	s._walk_to_prop(guest,0)
+	var spot:=Vector2(guest.target,guest.goal_y)
+	_place(s,guest,spot)
+	_place(s,angry,spot+Vector2(180,0))
+	_place(s,other,spot+Vector2(400,-240))
+	_advance(s)
+	check(guest.use_time>0.,"nearest pet started its visit")
+	guest.use_time=10.
+	s.set_mood(0,"angry")
+	for frame in 360:
+		_advance(s)
+		if angry.impact_count>0:break
+	check(guest.impact_count==0 and other.impact_count>0,"pursuit skips a closer furniture visitor")
+	s.sync_cast([],[])
+	s.set_furniture_layout({})
+
 func _run():
 	if "--verify" not in OS.get_cmdline_user_args():
 		quit(2)
@@ -94,6 +176,7 @@ func _run():
 		if s._buddies[0].impact_count>0:break
 	check(s._buddies[0].drift_y<0 and s._buddies[1].drift_y>0,"vertical contact transfers momentum")
 	check(absf(s._buddies[0].x-s._buddies[1].x)<5.,"head-on contact does not jump sideways")
+	_check_pursuit(s)
 	s.sync_cast([0,9,5,1,2,16,6,7,11,17],[7,7,6,6,5,8,2,11])
 	s._rng.seed=180
 	var span:=Vector2(INF,-INF)

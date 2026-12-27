@@ -27,10 +27,6 @@ var tray_pid := -1
 var tray_front := false
 var profile := "user://"
 var profile_dir := ""
-var last_mask := PackedVector2Array()
-var previous_bounds:Array[Rect2]=[]
-var older_bounds:Array[Rect2]=[]
-var mask_canvas:=Vector2i.ZERO
 var icon_refresh := 0.
 var icon_watch := false
 var screen_refresh := 0.
@@ -64,14 +60,14 @@ func _ready():
 	for k in ["scale","space","limit","screen"]: cfg[k]=int(cfg[k])
 	cfg.scale=clampi(cfg.scale,ZOOM_STEPS.front(),ZOOM_STEPS.back())
 	if cfg.space not in [0,1,ROAM]: cfg.space=1
-	cfg.merge({"limits":{"0":cfg.limit,"1":cfg.limit,"3":10},"hide_ui":false,"icon_bounce":true})
-	cfg.limit=clampi(int(cfg.limits[str(cfg.space)]),1,model.MAX_CAST)
+	cfg.merge({"limits":{"0":cfg.limit,"1":cfg.limit,"3":model.DEFAULT_ROAM_LIMIT},"hide_ui":false,"icon_bounce":true})
+	cfg.limit=clampi(int(cfg.limits[str(cfg.space)]),1,model.cast_limit_for(cfg.space))
 	cfg.screen=clampi(cfg.screen,0,maxi(0,DisplayServer.get_screen_count()-1))
 	_restore_cast(offline)
 	show_panel=cfg.panel
 	selected=d.source
 	stage=Stage.new()
-	# Stage poses must be final before the root sends the native window mask.
+	# Hit-test each sprite at the same pose that will be drawn this frame.
 	stage.process_priority=-1
 	add_child(stage)
 	add_child(chimes)
@@ -93,6 +89,7 @@ func _ready():
 	_stats()
 	_layout()
 	_sync_cast()
+	_update_pointer()
 	clock_ms=Time.get_ticks_msec()
 	if first: toast(tx("奶蛙和奶鸡正在繁育。点头像可以换亲本。","Your first pair is ready. Click either parent to swap."),7.0)
 	elif model.migrated:
@@ -357,7 +354,7 @@ func _restore_cast(offline:int):
 				saved.append(id)
 				var t:=int(previous[slot]) if slot<previous.size() else 0
 				saved_traits.append(t if model.has_trait(id,t) else 0)
-			if saved.size()>=model.MAX_CAST: break
+			if saved.size()>=model.MAX_ROAM_CAST: break
 	cfg.cast=saved if not saved.is_empty() else model.STARTERS.duplicate()
 	cfg.cast_traits=saved_traits
 	_align_traits()
@@ -370,7 +367,7 @@ func _print_cast(id:int,fresh:bool,copies:=1)->bool:
 	if fresh and id not in cfg.cast:
 		cfg.cast.push_front(id)
 		cfg.cast_traits.push_front(0)
-		if cfg.cast.size()>model.MAX_CAST: _remove_slot(cfg.cast.size()-1)
+		if cfg.cast.size()>model.MAX_ROAM_CAST: _remove_slot(cfg.cast.size()-1)
 		return true
 	var available:int=cfg.limit-cfg.cast.size()
 	if available<=0: return false
@@ -432,7 +429,7 @@ func _change_cast(id:int,adding:bool,trait_id:=-1):
 	_sync_cast()
 
 func _sync_cast():
-	while cfg.cast.size()>model.MAX_CAST: cfg.cast.pop_back()
+	while cfg.cast.size()>model.MAX_ROAM_CAST: cfg.cast.pop_back()
 	if cfg.cast.is_empty(): cfg.cast.append(0)
 	_align_traits()
 	stage.sync_cast(cfg.cast.slice(0,cfg.limit), [] if pets_only() else d.placed, cfg.cast_traits.slice(0,cfg.limit))
@@ -619,7 +616,7 @@ func _process(delta):
 	if drag_window:
 		var pos:=drag_origin+mouse-drag_point
 		get_window().position=pos.clamp(work_area.position,work_area.end-get_window().size)
-		_mask()
+		_update_pointer()
 		return
 	var vp:=Vector2(mouse-get_window().position)*Vector2(get_window().content_scale_size)/Vector2(get_window().size)
 	hovered=vp
@@ -628,82 +625,29 @@ func _process(delta):
 		hover=h
 		queue_redraw()
 		Input.set_default_cursor_shape(Input.CURSOR_MOVE if h in ["title","drag"] and cfg.space!=ROAM else (Input.CURSOR_POINTING_HAND if h!="" and h!="title" else Input.CURSOR_ARROW))
-	_mask()
+	_update_pointer(vp)
 
-# On Windows the region controls both painting and mouse input. Partition a
-# union of overlapping sprite bounds into disjoint strips for ALTERNATE fill.
-func _mask():
-	var regions:Array[Rect2]=[]
+# On Windows a passthrough polygon also cuts the painted window into
+# moving rectangles. Leave the canvas intact and change only hit testing.
+func _wants_pointer(pos:Vector2)->bool:
+	if drag_window or stage._held!=null or stage.drag_prop_index>=0 or not step_hold.is_empty():
+		return true
+	if show_panel and Rect2(panel_x+4,panel_y+3,856,507).has_point(pos):return true
+	if not pets_only() and dock_rect().grow(3.).has_point(pos):return true
+	var local:Vector2=pos-stage.position
+	return stage._actor_at(local)!=null or stage._prop_at(local)>=0
+
+func _update_pointer(pos:=Vector2.INF):
+	if DisplayServer.get_name()=="headless":return
 	var win:=get_window()
-	var size_px:=win.size
-	if win.mode==Window.MODE_MINIMIZED or size_px.x<=0 or size_px.y<=0:return
-	# SetWindowRgn clips drawing as well as input. While Windows moves the
-	# window, keep the entire transparent play strip available between frames.
-	if drag_window:
-		regions.append(Rect2(stage.position,Vector2(desk_width,200)))
-	else:
-		regions=stage.visible_bounds()
-		for i in regions.size():
-			regions[i].position+=stage.position
-	# Changing a Windows region can crop the last frame before the replacement
-	# is presented. Cover both in-flight frames, including rotation and shadows.
-	# Never keep the full capture area once the mouse is released.
-	if drag_window or stage._held!=null or stage.drag_prop_index>=0 or mask_canvas!=size_px:
-		previous_bounds=[]
-		older_bounds=[]
-		mask_canvas=size_px
-	if not drag_window and stage._held==null and stage.drag_prop_index<0:
-		var current:=regions.duplicate()
-		for i in regions.size():
-			if i<previous_bounds.size() and regions[i].grow(32.).intersects(previous_bounds[i]):
-				regions[i]=regions[i].merge(previous_bounds[i])
-			if i<older_bounds.size() and regions[i].grow(48.).intersects(older_bounds[i]):
-				regions[i]=regions[i].merge(older_bounds[i])
-		older_bounds=previous_bounds
-		previous_bounds=current
-	if show_panel: regions.append(Rect2(panel_x+4,panel_y+3,856,507))
-	if not pets_only(): regions.append(dock_rect().grow(6))
-	if not pets_only() and note_time>0 and not notice.is_empty():
-		var span:=minf(width-14,maxf(160,ui_font.get_string_size(notice,HORIZONTAL_ALIGNMENT_LEFT,-1,15).x+44))
-		regions.append(Rect2((width-span)/2,top+1,span,43).grow(2))
-	var pixel_ratio:=Vector2(size_px)/Vector2(win.content_scale_size)
-	var ys: Array[int]=[]
-	var rects: Array[Rect2i]=[]
-	for r in regions:
-		# Quantize outwards, never inwards. Tiny bobbing motions no longer
-		# rebuild an expensive native region at every subpixel change.
-		var lo:=(Vector2i((r.position*pixel_ratio/8.).floor())*8).max(Vector2i.ZERO)
-		var hi:=(Vector2i((r.end*pixel_ratio/8.).ceil())*8).min(size_px)
-		if hi.x<=lo.x or hi.y<=lo.y:continue
-		if lo.y not in ys:ys.append(lo.y)
-		if hi.y not in ys:ys.append(hi.y)
-		rects.append(Rect2i(lo,hi-lo))
-	ys.sort()
-	rects.sort_custom(func(a,b):return a.position.x<b.position.x)
-	var polygon:=PackedVector2Array([Vector2.ZERO])
-	for k in range(1,ys.size()):
-		var y0:=ys[k-1]
-		var y1:=ys[k]
-		var start:=-1
-		var end:=-1
-		for r in rects:
-			if r.position.y>=y1 or r.end.y<=y0:continue
-			if r.position.x>end:
-				if start>=0:_strip(polygon,start,end,y0,y1)
-				start=r.position.x
-			end=maxi(end,r.end.x)
-		if start>=0:_strip(polygon,start,end,y0,y1)
-	if polygon.size()>2 and polygon!=last_mask:
-		DisplayServer.window_set_mouse_passthrough(polygon)
-		last_mask=polygon
-
-func _strip(poly:PackedVector2Array,x:int,right:int,y:int,bottom:int):
-	poly.append(Vector2(x,y))
-	poly.append(Vector2(right,y))
-	poly.append(Vector2(right,bottom))
-	poly.append(Vector2(x,bottom))
-	poly.append(Vector2(x,y))
-	poly.append(Vector2.ZERO)
+	if win.mode==Window.MODE_MINIMIZED or win.size.x<=0 or win.size.y<=0:return
+	# The global pointer is still available while mouse events go to the desktop.
+	if pos==Vector2.INF:
+		pos=Vector2(DisplayServer.mouse_get_position()-win.position)*Vector2(win.content_scale_size)/Vector2(win.size)
+	var through:=not _wants_pointer(pos)
+	if win.get_flag(Window.FLAG_MOUSE_PASSTHROUGH)!=through:
+		win.set_flag(Window.FLAG_MOUSE_PASSTHROUGH,through)
+	if through:stage._hover=null
 
 func _hit(pos:Vector2)->String:
 	for id in hits:
@@ -785,7 +729,7 @@ func _input(e):
 					stage.position,drag_origin,get_window().position,Vector2(cfg.x,cfg.y))
 			cfg.x=anchor.x
 			cfg.y=anchor.y
-			_mask()
+			_update_pointer()
 			_save_layout()
 		return
 	var id:=_hit(e.position)
@@ -794,9 +738,9 @@ func _input(e):
 		drag_window=true
 		drag_origin=get_window().position
 		drag_point=DisplayServer.mouse_get_position()
-		_mask()
+		_update_pointer()
 	elif not id.is_empty():
-		_activate(id)
+		_activate(id,e.shift_pressed)
 
 func _toggle():
 	if show_panel: _fold()
@@ -807,7 +751,7 @@ static func _zoom_step(current:int, direction:int) -> int:
 	if direction<0: index-=1
 	return ZOOM_STEPS[clampi(index,0,ZOOM_STEPS.size()-1)]
 
-func _step(id:String):
+func _step(id:String,shift:=false):
 	var k:=id.left(-1)
 	var n:=1 if id.ends_with("+") else -1
 	if k in ["focus_min","short_min","long_min"]: d[k]=clampi(d[k]+n,1,240)
@@ -815,7 +759,8 @@ func _step(id:String):
 		match k:
 			"scale": cfg.scale=_zoom_step(cfg.scale,n)
 			"limit":
-				cfg.limit=clampi(cfg.limit+n,1,model.MAX_CAST)
+				if shift and cfg.space==ROAM:n*=5
+				cfg.limit=clampi(cfg.limit+n,1,model.cast_limit_for(cfg.space))
 				cfg.limits[str(cfg.space)]=cfg.limit
 			"screen": cfg.screen=posmod(int(cfg.screen)+n,maxi(1,DisplayServer.get_screen_count()))
 		_layout()
@@ -861,7 +806,7 @@ func _reset_save():
 	else:
 		toast(tx("已重置。点播放键开始繁育。","Reset complete. Press Play to start breeding."),4.)
 
-func _activate(id:String):
+func _activate(id:String,shift:=false):
 	if id.is_empty(): return
 	if reset_pending:
 		if id in ["reset_cancel","reset_confirm"]:
@@ -982,7 +927,7 @@ func _activate(id:String):
 			d.placed.append(i)
 		_sync_cast()
 	elif id.ends_with("+") or id.ends_with("-"):
-		_step(id)
+		_step(id,shift)
 		if id.contains("_min"):
 			step_delay=0.46
 			step_hold=id
@@ -1162,13 +1107,23 @@ func _verify():
 	_fold()
 	cfg.scale=175
 	d.lang="zh"
-	cfg.cast=[0,2,6,1,9,11,5,16,15,7]
+	cfg.cast=[]
+	for i in model.MAX_ROAM_CAST:
+		var id:int=model.ACTIVE[i%model.ACTIVE.size()]
+		cfg.cast.append(id)
+		d.counts[id]=maxi(d.counts[id],cfg.cast.count(id))
+	cfg.limits["3"]=model.MAX_ROAM_CAST
 	cfg.cast_traits=[]
 	_activate("space3")
 	d.placed=[7,8,7,8]
 	cfg.furniture_positions.merge({"7":[.24,.27],"8":[.32,.82],"7:1":[.77,.51],"8:1":[.91,.82]},true)
 	stage.set_furniture_layout(cfg.furniture_positions)
 	_sync_cast()
+	if stage._buddies.size()!=model.MAX_ROAM_CAST:
+		push_error("Free roam roster incomplete")
+		get_tree().quit(1)
+		return
+	print("ROAM ",stage._buddies.size()," pets on one canvas")
 	await get_tree().process_frame
 	if pictures:
 		await RenderingServer.frame_post_draw

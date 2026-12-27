@@ -59,7 +59,7 @@ func _run() -> void:
 	_button(belly,true)
 	_motion(copier)
 	assert(stage.hit_rects().size() == 1)
-	assert(stage.visible_bounds()==[Rect2(0,0,860,200)])
+	assert(stage._dragging and stage._held==first)
 	_button(copier,false)
 	assert(selected == 0)
 	_sim(53)
