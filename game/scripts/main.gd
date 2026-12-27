@@ -627,15 +627,15 @@ func _process(delta):
 		Input.set_default_cursor_shape(Input.CURSOR_MOVE if h in ["title","drag"] and cfg.space!=ROAM else (Input.CURSOR_POINTING_HAND if h!="" and h!="title" else Input.CURSOR_ARROW))
 	_update_pointer(vp)
 
-# On Windows a passthrough polygon also cuts the painted window into
-# moving rectangles. Leave the canvas intact and change only hit testing.
+# MilkyDesk mirrors this flag across Windows processes. Leave the display
+# canvas intact, including transparent gaps around rotated and moving pets.
 func _wants_pointer(pos:Vector2)->bool:
 	if drag_window or stage._held!=null or stage.drag_prop_index>=0 or not step_hold.is_empty():
 		return true
 	if show_panel and Rect2(panel_x+4,panel_y+3,856,507).has_point(pos):return true
 	if not pets_only() and dock_rect().grow(3.).has_point(pos):return true
 	var local:Vector2=pos-stage.position
-	return stage._actor_at(local)!=null or stage._prop_at(local)>=0
+	return stage._actor_at(local)!=null or stage._drop_target(local)>=0
 
 func _update_pointer(pos:=Vector2.INF):
 	if DisplayServer.get_name()=="headless":return

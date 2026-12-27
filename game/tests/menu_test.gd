@@ -183,6 +183,17 @@ func _run() -> void:
 	root.push_input(mouse,true)
 	await _settle()
 	_check(game.show_panel and game.hits.has("hide_ui") and game.stage._prop_boxes.size()==1,"right click recovers the menu and furniture")
+	game._activate("hide_ui")
+	game._fold()
+	game.stage.sync_cast([5],[8])
+	var plant:Rect2=game.stage._prop_rect(0)
+	var gap:=plant.position+plant.size*Vector2(.13,.87)
+	game.stage._buddies[0].x=game.stage._right*.15
+	game.stage._pose(game.stage._buddies[0])
+	_check(not game._wants_pointer(gap),"transparent lower corner of plant passes through")
+	_check(game._wants_pointer(plant.position+plant.size*Vector2(.5,.8)),"visible pot accepts a click")
+	game._goto(6)
+	game._activate("hide_ui")
 	game._fold()
 	var stage=game.stage
 	stage.set_process(false)

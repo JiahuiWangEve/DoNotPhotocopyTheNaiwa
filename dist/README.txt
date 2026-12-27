@@ -1,7 +1,7 @@
 Milkyfrog   /   Please Don't Photocopy Milkyfrog
-Windows x64, version 1.8.2
+Windows x64, version 1.8.3
 
-Extract the entire archive and open Milkyfrog.exe. Keep MilkyDesk.exe beside it for the tray, startup shortcut, desktop icon collisions and other Windows features. No installation or internet connection is needed. Choose EN at the bottom of the sidebar for English.
+Extract the entire archive and open Milkyfrog.exe. Keep MilkyDesk.exe beside it for click-through in empty areas, the system tray, startup shortcut and desktop icon collisions. No installation or internet connection is needed. Choose EN at the bottom of the sidebar for English.
 
 Your first minute
 
@@ -27,13 +27,13 @@ Click furniture to call the nearest pet. Drag to rearrange it. Hold Shift while 
 
 Desktop settings
 
-Corner keeps pets in a compact group. Walk lets them wander across the screen in a row. Drag the title area or the four dots on the dock to move either layout.
+Corner keeps pets in a compact group. Horizontal walk lets them move left and right along a single row. Drag the title area or the four dots on the dock to move either layout.
 
-In Free roam, drag pets and furniture anywhere in the selected monitor's work area. Angry pets roll toward the nearest companion and try to knock them away. Pets in your hand or using furniture are safe from pursuit.
+In Full desktop roam, drag pets and furniture anywhere in the selected monitor's work area. Angry pets roll toward the nearest companion and try to knock them away. Pets in your hand or using furniture are safe from pursuit.
 
-Each layout remembers its own furniture, positions and pet limit. Purchases are shared. Corner and Walk allow up to 10 pets. Free roam defaults to 10 and supports up to 30. Hold Shift while clicking the limit buttons in Free roam to adjust by five. Add your extra pets in Family.
+Each layout remembers its own furniture, positions and pet limit. Purchases are shared. Corner and Horizontal walk allow up to 10 pets. Full desktop roam defaults to 10 and supports up to 30. Hold Shift while clicking the limit buttons in Full desktop roam to adjust by five. Add your extra pets in Family.
 
-Turn on Bounce off desktop icons in Free roam to let pets bounce off shortcuts. The game asks Windows Explorer for icon positions and sizes only. It does not read file names or contents, open shortcuts or move them. If Explorer cannot provide icon positions, pets keep roaming.
+Turn on Bounce off desktop icons in Full desktop roam to let pets bounce off shortcuts. The game asks Windows Explorer for icon positions and sizes only. It does not read file names or contents, open shortcuts or move them. If Explorer cannot provide icon positions, pets keep roaming.
 
 Turn on Pets only and fold the panel to temporarily hide the dock and furniture. Right-click a pet or double-click the tray icon to reopen the panel. Esc goes back or folds the panel. Ctrl + Alt + F9 hides or restores the entire game.
 

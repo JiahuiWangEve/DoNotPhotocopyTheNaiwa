@@ -555,7 +555,7 @@ func _family():
 			_variant_button(t,Rect2(x,368,59,26),true)
 		label(model.bio(selected),210,407,14,INK,425)
 		var count:int=active.count(selected)
-		label(tx("初见 %s    ·    出场 %d / %d    ·    互动 %d 次","Met %s    ·    On desk %d / %d    ·    Taps %d")%[d.seen[selected],count,d.counts[selected],d.touches[selected]],210,432,13,SOFT,427)
+		label(tx("初见 %s    ·    互动 %d 次","Met %s    ·    Taps %d")%[d.seen[selected],d.touches[selected]],210,432,13,SOFT,427)
 		label(tx("繁育配方   ","Parents   ")+model.hint(selected),210,456,13,GREEN,409)
 		if cfg.limit==1 and count==0:
 			btn("pin",Rect2(656,373,171,38),tx("替换出场","Swap pet"),SUN)
@@ -563,10 +563,14 @@ func _family():
 			var capacity:int=d.counts[selected]-count
 			var full:bool=active.size()>=cfg.limit
 			btn("cast_remove",Rect2(656,373,38,36),"",PAPER,INK if count>0 else SOFT,"minus")
-			var status:=tx("可加 %d","%d left")%mini(capacity,cfg.limit-active.size())
-			if capacity<=0:status=tx("已全出场","All on desk")
-			elif full:status=tx("桌上已满","Desk full")
-			label(status,698,391,14,INK,87,true,true)
+			var caption:=tx("出场","On desk")
+			var amount:="%d/%d"%[count,d.counts[selected]]
+			var status:=caption+" "+amount
+			if bold.get_string_size(status,HORIZONTAL_ALIGNMENT_LEFT,-1,12).x<=87.:
+				label(status,698,391,14,INK,87,true,true)
+			else:
+				label(caption,698,383,12,INK,87,true,true)
+				label(amount,698,399,13,INK,87,true,true)
 			btn("cast_add",Rect2(789,373,38,36),"",PAPER if full or capacity<=0 else SUN,SOFT if full or capacity<=0 else INK,"plus")
 		btn("use",Rect2(656,425,80,38),tx("亲本 A","Slot A"))
 		btn("use_b",Rect2(746,425,81,38),tx("亲本 B","Slot B"))
@@ -769,7 +773,7 @@ func _album():
 
 func _options():
 	var layouts:=[1,0,3]
-	var names:=[["桌角模式","Corner"],["自由散步","Walk"],["桌面放养","Free roam"]]
+	var names:=[["桌角模式","Corner"],["横向散步","Horizontal walk"],["全桌面放养","Full desktop roam"]]
 	for i in 3:
 		btn("space%d"%layouts[i],Rect2(205+213*i,87,203,40),local(names[i]),SUN if cfg.space==layouts[i] else WHITE)
 	var cap:=local([["桌角人数","Corner limit"],["散步人数","Walk limit"],["放养人数","Roam limit"]][layouts.find(cfg.space)])
@@ -783,7 +787,7 @@ func _options():
 		label(txt,x+42,191,16,INK,119,true,true)
 		btn(key+"-",Rect2(x+11,174,34,34),"",WHITE,SOFT if key=="limit" and cfg.limit<=1 else INK,"minus")
 		btn(key+"+",Rect2(x+158,174,34,34),"",WHITE,SOFT if key=="limit" and cfg.limit>=model.cast_limit_for(cfg.space) else INK,"plus")
-	tickbox("hide_ui",206,244,cfg.hide_ui,tx("隐藏 UI，只留角色","Pets only"),286)
+	tickbox("hide_ui",206,244,cfg.hide_ui,tx("隐藏 UI，只留角色（右键角色展开菜单）","Pets only (right-click a pet for the menu)"),286)
 	tickbox("behind",508,244,cfg.behind,tx("置于桌面底层","Behind apps"),316)
 	tickbox("mute",206,278,cfg.mute,tx("静音","Mute"),286)
 	tickbox("fullscreen",508,278,cfg.fullscreen,tx("全屏时自动隐藏","Hide during fullscreen apps"),316)

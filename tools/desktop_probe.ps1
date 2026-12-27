@@ -3,12 +3,12 @@ Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
 public static class MilkyProbe {
- [DllImport("gdi32.dll")] public static extern int GetRgnBox(IntPtr h, [Out] int[] area);
+ [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, [Out] int[] area);
+ [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(long xy);
+ [DllImport("user32.dll")] public static extern IntPtr SendMessageTimeoutW(IntPtr h, uint msg, IntPtr w, IntPtr l, uint flags, uint ms, out IntPtr reply);
  [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr dpiContext);
- [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr hwnd, [Out] int[] area);
  [DllImport("gdi32.dll")] public static extern IntPtr CreateRectRgn(int x1,int y1,int x2,int y2);
  [DllImport("gdi32.dll")] public static extern bool DeleteObject(IntPtr h);
- [DllImport("gdi32.dll")] public static extern bool PtInRegion(IntPtr h, int x, int y);
  [DllImport("user32.dll")] public static extern int GetWindowRgn(IntPtr hwnd,IntPtr rgn);
  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
  [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr hwnd, int idx);
@@ -37,21 +37,31 @@ try {
  Write-Host "Window flags:" ([MilkyProbe]::GetWindowLong($wnd,-20).ToString('X'))
  $reg = [MilkyProbe]::CreateRectRgn(0,0,0,0)
  $ctx=[MilkyProbe]::SetThreadDpiAwarenessContext([IntPtr](-4))
- Write-Host "Region:" ([MilkyProbe]::GetWindowRgn($wnd,$reg)) "Open space passes through:" (![MilkyProbe]::PtInRegion($reg,32,549)) "Menu clickable:" ([MilkyProbe]::PtInRegion($reg,812,49)) "Timer clickable:" ([MilkyProbe]::PtInRegion($reg,791,638))
- $box = [int[]]::new(4)
- [void][MilkyProbe]::GetRgnBox($reg,$box)
- Write-Host "bounds" $box
- [void][MilkyProbe]::GetClientRect($wnd,$box)
- Write-Host "window" $box
- for($y=15;$y -lt $box[3];$y+=37) {
-   $row=''
-   for($x=7;$x -lt $box[2];$x+=20){
-     if([MilkyProbe]::PtInRegion($reg,$x,$y)){$row+='#'}else{$row+='.'}
+ try {
+   if ([MilkyProbe]::GetWindowRgn($wnd,$reg) -ne 0) { throw 'The game window is clipped' }
+   # The current mouse position determines the flag for the entire frame.
+   # Confirm the real window selected by Windows from this separate process.
+   $box = [int[]]::new(4)
+   if (![MilkyProbe]::GetWindowRect($wnd,$box)) { throw 'Missing game window' }
+   $x=($box[0]+$box[2]) -shr 1
+   $y=($box[1]+$box[3]) -shr 1
+   $pos=[IntPtr](($x -band 65535) -bor (($y -band 65535) -shl 16))
+   $point=([long]$y -shl 32) -bor ([long]$x -band 4294967295L)
+   $matched=$false
+   for ($i=0; $i -lt 12 -and !$matched; $i++) {
+     Start-Sleep -Milliseconds 70
+     $reply=[IntPtr]::Zero
+     if (![MilkyProbe]::SendMessageTimeoutW($wnd,0x84,[IntPtr]::Zero,$pos,2,200,[ref]$reply)) { continue }
+     $native=([MilkyProbe]::GetWindowLong($wnd,-20) -band 0x80020) -eq 0x80020
+     $through=$reply.ToInt64() -eq -1
+     $matched=($native -eq $through) -and (!$through -or [MilkyProbe]::WindowFromPoint($point) -ne $wnd)
    }
-   Write-Host $y $row
+   if (!$matched) { throw 'Godot and cross-process hit testing disagree' }
+   Write-Host 'No clipping region. Native pointer passthrough:' $through
+ } finally {
+   [void][MilkyProbe]::SetThreadDpiAwarenessContext($ctx)
+   [void][MilkyProbe]::DeleteObject($reg)
  }
- [void][MilkyProbe]::SetThreadDpiAwarenessContext($ctx)
- [void][MilkyProbe]::DeleteObject($reg)
  Set-Content -LiteralPath (Join-Path $folder 'hide.req') -Value '1' -NoNewline
  Start-Sleep -Milliseconds 850
  Write-Host "Hidden via tray request:" (![MilkyProbe]::IsWindowVisible($wnd))

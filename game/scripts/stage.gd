@@ -761,7 +761,7 @@ func _prop_at(pos: Vector2) -> int:
 	for i in _prop_boxes.size():
 		if _prop_boxes[i].grow(-_prop_boxes[i].size.x * 0.09).has_point(pos):
 			return i
-	return -1
+	return _drop_target(pos)
 
 
 func _drop_target(pos: Vector2) -> int:

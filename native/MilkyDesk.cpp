@@ -222,6 +222,53 @@ bool alive() {
     return IsWindow(game) && GetWindowThreadProcessId(game, &pid) && pid == game_pid;
 }
 
+// Godot 4.6 answers WM_NCHITTEST with HTTRANSPARENT over empty pixels.
+// That reply alone doesn't route input to Explorer or another process.
+// Mirror the game's answer in Windows' layered-window hit test without a
+// clipping region, synthesizing clicks or changing any other window.
+class PointerRouting {
+    static constexpr LONG_PTR bits = WS_EX_LAYERED | WS_EX_TRANSPARENT;
+    LONG_PTR original = 0;
+    bool active = false;
+
+    void apply(bool pass) {
+        const LONG_PTR style = GetWindowLongPtrW(game, GWL_EXSTYLE);
+        const LONG_PTR next = (style & ~bits) | (pass ? bits : original);
+        if (style == next) return;
+        SetLastError(0);
+        if (!SetWindowLongPtrW(game, GWL_EXSTYLE, next) && GetLastError()) return;
+        if (pass && !(style & WS_EX_LAYERED)) {
+            // Keep the transparent Godot back buffer at full opacity.
+            SetLayeredWindowAttributes(game, 0, 255, LWA_ALPHA);
+        }
+    }
+public:
+    bool start() {
+        wchar_t title[128] = {};
+        if (!alive() || !GetWindowTextW(game, title, 128) || wcsncmp(title, L"Milkyfrog", 9) != 0) return false;
+        original = GetWindowLongPtrW(game, GWL_EXSTYLE) & bits;
+        active = true;
+        return true;
+    }
+    void tick() {
+        if (!active || !alive() || !IsWindowVisible(game) || IsIconic(game)) return;
+        RECT area{};
+        if (!GetWindowRect(game, &area) || IsRectEmpty(&area)) return;
+        // The game already tested the real pointer against sprite alpha,
+        // furniture and UI. Query inside the client, even during a drag.
+        const LPARAM point = MAKELPARAM((area.left + area.right) / 2, (area.top + area.bottom) / 2);
+        DWORD_PTR reply = 0;
+        if (!SendMessageTimeoutW(game, WM_NCHITTEST, 0, point, SMTO_ABORTIFHUNG | SMTO_BLOCK,
+                                 45, &reply) || !alive()) return;
+        const LRESULT hit = static_cast<LRESULT>(reply);
+        if (hit == HTCLIENT || hit == HTTRANSPARENT) apply(hit == HTTRANSPARENT);
+    }
+    void stop() {
+        if (active && alive()) apply(false);
+        active = false;
+    }
+} pointer_routing;
+
 bool write_message(const wchar_t* name, const std::string& value) {
     const wstring dest = folder + name;
     const wstring stage = dest + L".tmp";
@@ -540,7 +587,8 @@ LRESULT CALLBACK procedure(HWND window, UINT msg, WPARAM w, LPARAM l) {
     }
     switch (msg) {
     case WM_TIMER:
-        check(window);
+        if (w == 2) pointer_routing.tick();
+        else check(window);
         return 0;
     case WM_HOTKEY:
         if (w == 1) action(kToggle);
@@ -551,6 +599,8 @@ LRESULT CALLBACK procedure(HWND window, UINT msg, WPARAM w, LPARAM l) {
         return 0;
     case WM_DESTROY:
         KillTimer(window, 1);
+        KillTimer(window, 2);
+        pointer_routing.stop();
         icons.stop();
         if (hotkey) UnregisterHotKey(window, 1);
         if (tray_added) Shell_NotifyIconW(NIM_DELETE, &tray);
@@ -605,6 +655,7 @@ int run(HINSTANCE instance, const wchar_t* id, const wchar_t* directory) {
         DestroyWindow(window);
         return 14;
     }
+    if (pointer_routing.start()) SetTimer(window, 2, 16, nullptr);
     MSG msg{};
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
         TranslateMessage(&msg);
