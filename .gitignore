@@ -1,0 +1,25 @@
+# Godot import cache and local editor metadata
+.godot/
+.import/
+*.translation
+export_credentials.cfg
+
+# Rebuilt components and distributables
+/dist/*.exe
+/dist/*.pck
+/tools/windows_release_x86_64.exe
+/tools/engine/
+/native/*.o
+/release/
+
+# Temporary test profiles, saves and logs
+*.log
+*.tmp
+*.bak
+milkyfrog.json*
+desk.cmd
+desk.ready
+session.pid
+roam.flag
+icons.txt
+__pycache__/

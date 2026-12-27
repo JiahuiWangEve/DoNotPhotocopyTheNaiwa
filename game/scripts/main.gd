@@ -1,0 +1,1152 @@
+extends "res://scripts/panel.gd"
+
+const Stage = preload("res://scripts/stage.gd")
+const Chimes = preload("res://scripts/chimes.gd")
+var chimes := Chimes.new()
+var clock_ms := 0
+var refresh_time := 0.0
+var save_time := 0.0
+const ZOOM_STEPS := [70,80,90,100,110,120,130,140,150,160,175,200,225,250,275,300,325,350,375,400]
+var actual_scale := 1.0
+var folded_scale := 1.0
+var drag_window := false
+var drag_origin := Vector2i.ZERO
+var drag_point := Vector2i.ZERO
+var work_area := Rect2i()
+var step_hold := ""
+var step_delay := 0.0
+var helper := ""
+var handle := ""
+var session_owner := false
+var testing := false
+var shutting_down := false
+var taking_shot := false
+var session_generation := 0
+var desk_width := 864
+var tray_pid := -1
+var tray_front := false
+var profile := "user://"
+var profile_dir := ""
+var last_mask := PackedVector2Array()
+var icon_refresh := 0.
+var icon_watch := false
+var screen_refresh := 0.
+const ROAM := 3
+
+func _ready():
+	testing = "--verify" in OS.get_cmdline_user_args()
+	if "--test-profile" in OS.get_cmdline_user_args(): profile="user://test_profile/"
+	profile_dir=ProjectSettings.globalize_path(profile).trim_suffix("/")
+	DirAccess.make_dir_recursive_absolute(profile_dir)
+	get_tree().auto_accept_quit = false
+	get_viewport().transparent_bg = true
+	get_window().title = "Milkyfrog · 请勿复印奶蛙"
+	helper=OS.get_executable_path().get_base_dir().path_join("MilkyDesk.exe")
+	if OS.has_feature("editor"):
+		helper=ProjectSettings.globalize_path("res://../dist/MilkyDesk.exe").simplify_path()
+	if not testing and not _single():
+		shutting_down=true
+		get_tree().quit()
+		return
+	setup_fonts()
+	atlas.setup()
+	if OS.get_name()=="Windows" and DisplayServer.get_name()!="headless":
+		DisplayServer.set_native_icon("res://assets/milky-icon.ico")
+	var offline:int = model.setup("" if testing else profile+"milkyfrog.json")
+	d = model.data
+	cfg = d.ui
+	var first := not cfg.has("panel")
+	cfg.merge({"behind":false,"cast_traits":[0,0]})
+	cfg.merge({"scale":100,"space":1,"limit":5,"screen":maxi(0,DisplayServer.get_primary_screen()),"mute":false,"fullscreen":true,"quiet":true,"newpet":true,"cast":[0,9],"album":[],"stories":[],"panel":true,"x":1.0,"y":1.0})
+	for k in ["scale","space","limit","screen"]: cfg[k]=int(cfg[k])
+	cfg.scale=clampi(cfg.scale,ZOOM_STEPS.front(),ZOOM_STEPS.back())
+	if cfg.space not in [0,1,ROAM]: cfg.space=1
+	cfg.merge({"limits":{"0":cfg.limit,"1":cfg.limit,"3":10},"hide_ui":false,"icon_bounce":true})
+	cfg.limit=clampi(int(cfg.limits[str(cfg.space)]),1,model.MAX_CAST)
+	cfg.screen=clampi(cfg.screen,0,maxi(0,DisplayServer.get_screen_count()-1))
+	_restore_cast(offline)
+	show_panel=cfg.panel
+	selected=d.source
+	stage=Stage.new()
+	# Stage poses must be final before the root sends the native window mask.
+	stage.process_priority=-1
+	add_child(stage)
+	add_child(chimes)
+	stage.texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	stage.expressions = atlas.expressions
+	if not cfg.get("furniture_positions") is Dictionary:
+		cfg.furniture_positions = {}
+	stage.furniture_positions = cfg.furniture_positions
+	stage.furniture_moved.connect(_save_layout)
+	stage.setup(atlas.pets,atlas.props,atlas.printer,ui_font)
+	model.printed.connect(_printed)
+	model.phase_changed.connect(_phase_changed)
+	stage.touched.connect(_touched)
+	stage.choose_source.connect(_use)
+	stage.story.connect(_story)
+	if not testing:
+		DirAccess.make_dir_recursive_absolute(profile_dir.path_join("album"))
+		_desktop()
+	_stats()
+	_layout()
+	_sync_cast()
+	clock_ms=Time.get_ticks_msec()
+	if first: toast(tx("奶蛙和奶鸡正在繁育。点头像可以换亲本。","Your first pair is ready. Click either parent to swap."),7.0)
+	elif model.migrated:
+		var msg:=tx("番茄钟和纪念册已移到商店，原记录已保留。","Focus and Album moved to the shop. History kept.")
+		if model.refunded>0: msg+=tx(" 已退回 %d 奶币。"," Refunded %d coins.")%model.refunded
+		toast(msg,8.)
+	elif offline>0: toast(tx("欢迎回来！离线复印了 %d 份","Welcome back! %d copies while away.")%offline,7.0)
+	if testing and not has_meta("external_test"): _verify.call_deferred()
+
+func _single() -> bool:
+	var path := profile+"session.pid"
+	if FileAccess.file_exists(path):
+		var other:=int(FileAccess.get_file_as_string(path))
+		var active:=OS.execute(helper,["existing",profile_dir])==0 if FileAccess.file_exists(helper) else OS.is_process_running(other)
+		if other>0 and other!=OS.get_process_id() and active:
+			_touch_file("show.req")
+			return false
+	session_owner=true
+	_touch_file("session.pid",str(OS.get_process_id()))
+	return true
+
+func _touch_file(file:String,content:="1"):
+	var f:=FileAccess.open(profile+file,FileAccess.WRITE)
+	if f:
+		f.store_string(content)
+		f.close()
+
+func _remove(file:String):
+	var file_path:=profile+file
+	if FileAccess.file_exists(file_path): DirAccess.remove_absolute(ProjectSettings.globalize_path(file_path))
+
+func _flag():
+	if testing: return
+	if cfg.fullscreen: _remove("noauto.flag")
+	else: _touch_file("noauto.flag")
+
+func _window_layer():
+	if testing:return
+	# The tray can temporarily bring the controls forward. Folding them
+	# restores the player's desktop layer without changing the saved choice.
+	var behind:bool=cfg.behind and not tray_front
+	get_window().always_on_top=not behind
+	if behind:_touch_file("desktop.flag")
+	else:_remove("desktop.flag")
+
+func _startup_command(command:String) -> int:
+	# Never read or change login items from a development build, probe or test profile.
+	if testing or profile!="user://" or OS.has_feature("editor") or has_meta("external_test"):
+		return Startup.UNAVAILABLE
+	if OS.get_name()!="Windows" or DisplayServer.get_name()=="headless":
+		return Startup.UNAVAILABLE
+	if not FileAccess.file_exists(helper) or OS.get_executable_path().get_file().to_lower()!="milkyfrog.exe":
+		return Startup.FAILED
+	var result:=OS.execute(helper,["startup",command])
+	return result if result in [Startup.ON,Startup.OFF,Startup.MOVED,Startup.CONFLICT] else Startup.FAILED
+
+func _startup_clicked(update_path:bool):
+	if not show_panel or page!=6:return
+	var shown:=startup_state
+	startup_state=_startup_command("status")
+	var message:=""
+	if shown!=startup_state:
+		message=tx("启动项状态已刷新，请重新选择。","Startup status changed. Please choose again.")
+	elif update_path and shown==Startup.MOVED:
+		startup_state=_startup_command("update")
+		message=tx("开机自启动已改为当前位置。","Startup now uses this copy of Milkyfrog.") if startup_state==Startup.ON else tx("未能更新启动路径。","Could not update the startup path.")
+	elif not update_path and shown in [Startup.OFF,Startup.ON,Startup.MOVED]:
+		var enable:=shown==Startup.OFF
+		startup_state=_startup_command("enable" if enable else "disable")
+		if enable and startup_state==Startup.ON:
+			message=tx("已开启，下次登录 Windows 时启动。","Milkyfrog will open at your next Windows sign-in.")
+		elif not enable and startup_state==Startup.OFF:
+			message=tx("已关闭开机自启动。","Start at login is off.")
+		else:
+			message=tx("启动项已变化，请重新选择。","Startup changed. Please choose again.")
+	match startup_state:
+		Startup.UNAVAILABLE:
+			message=tx("请在 Windows 正式版中设置开机自启动。","Use the Windows release to manage startup.")
+		Startup.CONFLICT:
+			message=tx("启动文件夹已有同名快捷方式，未改动。","Another Milkyfrog shortcut exists in Startup. Left unchanged.")
+		Startup.FAILED:
+			message=tx("启动项不可用，请检查程序文件和启动文件夹权限。","Check the game files and access to your Windows Startup folder.")
+	if not message.is_empty():toast(message,4.)
+
+func _desktop():
+	if OS.get_name()!="Windows" or DisplayServer.get_name()=="headless": return
+	if not FileAccess.file_exists(helper): return
+	_remove("hide.req")
+	_remove("show.req")
+	_remove("desk.cmd")
+	_remove("roam.flag")
+	_remove("icons.txt")
+	_flag()
+	_window_layer()
+	handle=str(DisplayServer.window_get_native_handle(DisplayServer.WINDOW_HANDLE))
+	tray_pid=OS.create_process(helper,[handle,profile_dir])
+
+func _icon_mode():
+	var wanted:bool=cfg.space==ROAM and cfg.icon_bounce and not testing and tray_pid>0
+	if wanted!=icon_watch:
+		icon_watch=wanted
+		if wanted: _touch_file("roam.flag")
+		else: _remove("roam.flag")
+	stage.roam_icons.clear()
+	icon_refresh=0.
+
+static func _icon_rects(lines:String, screen:Rect2i, canvas:Vector2i)->Array[Rect2]:
+	var result:Array[Rect2]=[]
+	if not screen.has_area(): return result
+	var ratio:=Vector2(canvas)/Vector2(screen.size)
+	for line in lines.split("\n",false):
+		var parts:=line.strip_edges().split(" ",false)
+		if parts.size()!=4: continue
+		var rect:=Rect2i(int(parts[0]),int(parts[1]),int(parts[2]),int(parts[3]))
+		if rect.has_area() and screen.intersects(rect):
+			result.append(Rect2(Vector2(rect.position-screen.position)*ratio,Vector2(rect.size)*ratio))
+	return result
+
+func _poll_icons():
+	if not OS.is_process_running(tray_pid):
+		tray_pid=-1
+		_icon_mode()
+		return
+	var file:=FileAccess.open(profile+"icons.txt",FileAccess.READ)
+	if file==null:
+		stage.roam_icons.clear()
+		return
+	var data:=file.get_as_text() if file.get_length()<=262144 else ""
+	file.close()
+	var win:=get_window()
+	stage.roam_icons=_icon_rects(data,Rect2i(win.position,win.size),win.content_scale_size)
+
+func _messages():
+	if testing or tray_pid<=0: return
+	if FileAccess.file_exists(profile+"desk.cmd"):
+		var msg:=FileAccess.get_file_as_string(profile+"desk.cmd")
+		_remove("desk.cmd")
+		if msg=="quit": _finish()
+		elif msg=="open":
+			if cfg.behind:
+				tray_front=true
+				_window_layer()
+			_goto(page)
+	desk_ready=FileAccess.file_exists(profile+"desk.ready") and FileAccess.get_file_as_string(profile+"desk.ready")==handle
+
+func _stats():
+	week=model.week() if d.focus_owned else []
+
+static func _layout_metrics(available:Vector2i, zoom:int, space:int, expanded:bool) -> Dictionary:
+	# Only an open panel needs the full 864 x 710 canvas. A folded strip
+	# keeps its own fit so opening the controls never changes the saved zoom.
+	var wanted:=clampi(zoom,ZOOM_STEPS.front(),ZOOM_STEPS.back())*0.01
+	var desk:=864
+	if space==ROAM:
+		var scale_fit:=minf(wanted,minf(available.x/864.,available.y/710.))
+		var canvas:=Vector2i((Vector2(available)/scale_fit).round())
+		return {"factor":scale_fit,"folded":scale_fit,"desk":canvas.x,"logical":canvas,"pixels":available}
+	var folded:=minf(wanted,minf(float(available.x)/desk,available.y/200.0))
+	var factor:=minf(folded,minf(available.x/864.0,available.y/710.0)) if expanded else folded
+	if space==0:
+		desk=maxi(864,floori(available.x/factor+0.000001))
+	var logical:=Vector2i(maxi(864,desk) if expanded else desk,710 if expanded else 200)
+	var pixels:=Vector2i((Vector2(logical)*factor).round()).min(available)
+	if space==0: pixels.x=available.x
+	return {"factor":factor,"folded":folded,"desk":desk,"logical":logical,"pixels":pixels}
+
+static func _anchored_position(area:Rect2i, pixels:Vector2i, anchor:Vector2) -> Vector2i:
+	var free:=(area.size-pixels).max(Vector2i.ZERO)
+	return area.position+Vector2i((Vector2(free)*anchor.clamp(Vector2.ZERO,Vector2.ONE)).round())
+
+static func _strip_size(pixels:Vector2i,logical:Vector2i,desk:int) -> Vector2i:
+	return Vector2i((Vector2(desk,200)*Vector2(pixels)/Vector2(logical)).round())
+
+static func _placement(area:Rect2i,pixels:Vector2i,logical:Vector2i,desk:int,anchor:Vector2) -> Dictionary:
+	# Keep the saved position on the pet strip, independent of the panel.
+	# Only move that strip if the chosen side cannot fit the open controls.
+	var strip:=_strip_size(pixels,logical,desk)
+	var wanted:=_anchored_position(area,strip,anchor)
+	var below:=logical.y>200 and anchor.y<0.5
+	var offset:=Vector2i(pixels.x-strip.x,0 if below else pixels.y-strip.y)
+	var pos:=(wanted-offset).clamp(area.position,area.end-pixels)
+	var x:=clampi(roundi(float(wanted.x-pos.x)*logical.x/pixels.x),0,logical.x-desk)
+	return {"window":pos,"strip":Vector2i(x,0 if below else logical.y-200),"panel_y":200 if below else 0}
+
+static func _drag_anchor(area:Rect2i,pixels:Vector2i,logical:Vector2i,desk:int,strip:Vector2,origin:Vector2i,pos:Vector2i,anchor:Vector2) -> Vector2:
+	var span:=area.size-_strip_size(pixels,logical,desk)
+	var offset:=pos-area.position+Vector2i((strip*Vector2(pixels)/Vector2(logical)).round())
+	# A click or a drag limited to one axis must preserve any temporary
+	# clamping on the other axis when the user folds the panel again.
+	if pos.x!=origin.x and span.x>0: anchor.x=clampf(float(offset.x)/span.x,0,1)
+	if pos.y!=origin.y and span.y>0: anchor.y=clampf(float(offset.y)/span.y,0,1)
+	return anchor
+
+func _layout():
+	cfg.screen=clampi(cfg.screen,0,maxi(0,DisplayServer.get_screen_count()-1))
+	work_area=DisplayServer.screen_get_usable_rect(cfg.screen)
+	if work_area.size.x<100 or work_area.size.y<100: work_area=Rect2i(0,0,1366,768)
+	var fit:=_layout_metrics(work_area.size,cfg.scale,cfg.space,show_panel)
+	actual_scale=fit.factor
+	folded_scale=fit.folded
+	desk_width=fit.desk
+	width=fit.logical.x
+	panel_x=width-864
+	var win:=get_window()
+	# Windows treats a borderless window matching the exact work area as
+	# maximized. Leave one physical pixel so it can shrink again on exit.
+	var client:Vector2i=fit.pixels
+	if OS.get_name()=="Windows" and client==work_area.size:client.y-=1
+	if win.mode==Window.MODE_MAXIMIZED:win.mode=Window.MODE_WINDOWED
+	win.content_scale_size=fit.logical
+	win.size=client
+	var placement:=_placement(work_area,get_window().size,fit.logical,desk_width,Vector2(cfg.x,cfg.y))
+	get_window().position=placement.window
+	stage.position=Vector2(placement.strip)
+	top=placement.strip.y
+	dock_edge=placement.strip.x+desk_width
+	panel_y=placement.panel_y
+	stage.z_index=0
+	if cfg.space==ROAM:
+		get_window().position=work_area.position
+		stage.position=Vector2.ZERO
+		stage.z_index=-1
+		top=fit.logical.y-200
+		panel_y=top-510
+		dock_edge=width
+	_icon_mode()
+	_configure()
+	hits.clear()
+	hover=""
+	queue_redraw()
+
+func _configure():
+	var quiet:bool = cfg.quiet and d.phase in ["focus","extra"] and not d.paused
+	stage.silent = cfg.mute or d.phase in ["focus","extra"]
+	stage.partner_id=d.partner if d.mode==1 else -1
+	stage.drop_slot=next_parent
+	var roam:bool=cfg.space==ROAM
+	stage.configure(desk_width,top+200 if roam else 200,d.lang,quiet,false,d.source,clampf(d.progress/model.duration(),0,1),roam)
+	var avatar:=avatar_rect()
+	stage.nursery_box=Rect2() if pets_only() else Rect2(avatar.position-stage.position,avatar.size)
+	stage.ui_block=Rect2(panel_x,panel_y,864,510) if show_panel and roam else Rect2()
+	stage.dock_block=dock_rect() if roam and not pets_only() else Rect2()
+
+func _restore_cast(offline:int):
+	# Each slot is one individual. Repeated species IDs are intentional.
+	var saved:Array=[]
+	var saved_traits:Array=[]
+	var previous:Array=cfg.get("cast_traits",[])
+	if cfg.cast is Array:
+		for slot in cfg.cast.size():
+			var value:Variant=cfg.cast[slot]
+			if typeof(value) not in [TYPE_INT,TYPE_FLOAT]: continue
+			var id:=int(value)
+			if value==id and id in model.ACTIVE and saved.count(id)<d.counts[id]:
+				saved.append(id)
+				var t:=int(previous[slot]) if slot<previous.size() else 0
+				saved_traits.append(t if model.has_trait(id,t) else 0)
+			if saved.size()>=model.MAX_CAST: break
+	cfg.cast=saved if not saved.is_empty() else model.STARTERS.duplicate()
+	cfg.cast_traits=saved_traits
+	_align_traits()
+	if offline>0:
+		var last:int=d.last_id
+		_print_cast(last,d.counts[last]==1,offline)
+
+func _print_cast(id:int,fresh:bool,copies:=1)->bool:
+	if not cfg.newpet: return false
+	if fresh and id not in cfg.cast:
+		cfg.cast.push_front(id)
+		cfg.cast_traits.push_front(0)
+		if cfg.cast.size()>model.MAX_CAST: _remove_slot(cfg.cast.size()-1)
+		return true
+	var available:int=cfg.limit-cfg.cast.size()
+	if available<=0: return false
+	var exact:bool=d.mode==0 and id==d.source
+	if not exact and id in cfg.cast: return false
+	available=mini(available,d.counts[id]-cfg.cast.count(id))
+	if available<=0:return false
+	for _i in mini(available,copies if exact else 1):
+		cfg.cast.append(id)
+		cfg.cast_traits.append(0)
+	return true
+
+func _align_traits():
+	if not cfg.has("cast_traits"):cfg.cast_traits=[]
+	while cfg.cast_traits.size()<cfg.cast.size():cfg.cast_traits.append(0)
+	if cfg.cast_traits.size()>cfg.cast.size():cfg.cast_traits.resize(cfg.cast.size())
+
+func _remove_slot(slot:int):
+	cfg.cast.remove_at(slot)
+	cfg.cast_traits.remove_at(slot)
+
+func _change_cast(id:int,adding:bool,trait_id:=-1):
+	if not model.has_trait(id,maxi(0,trait_id)): return
+	var active:Array=cfg.cast.slice(0,cfg.limit)
+	if adding:
+		var chosen:=maxi(0,trait_id)
+		var full:bool=active.size()>=cfg.limit
+		var exhausted:bool=active.count(id)>=d.counts[id]
+		if full or exhausted:
+			if trait_id>=0:
+				var swap:=-1
+				for slot in active.size():
+					if active[slot]==id and cfg.cast_traits[slot]!=chosen:
+						swap=slot
+						if cfg.cast_traits[slot]==0:break
+				if swap>=0:
+					cfg.cast_traits[swap]=chosen
+					_sync_cast()
+					return
+				if cfg.limit==1 and active[0]!=id:
+					_pin(id)
+					cfg.cast_traits[0]=chosen
+					_sync_cast()
+					return
+			toast(tx("已全部出场","All copies are out") if exhausted else tx("桌上满员了","Desk full"))
+			return
+		cfg.cast.append(id)
+		cfg.cast_traits.append(chosen)
+	else:
+		var slot:=-1
+		for index in active.size():
+			if cfg.cast[index]==id and (trait_id<0 or cfg.cast_traits[index]==trait_id):
+				slot=index
+		if slot<0: return
+		if cfg.cast.size()==1:
+			toast(tx("桌上至少留一位同事吧！","Keep one pet at work."))
+			return
+		_remove_slot(slot)
+	_sync_cast()
+
+func _sync_cast():
+	while cfg.cast.size()>model.MAX_CAST: cfg.cast.pop_back()
+	if cfg.cast.is_empty(): cfg.cast.append(0)
+	_align_traits()
+	stage.sync_cast(cfg.cast.slice(0,cfg.limit), [] if pets_only() else d.placed, cfg.cast_traits.slice(0,cfg.limit))
+
+func _save_layout():
+	if not testing and not shutting_down: model.save()
+
+func _pin(id:int):
+	if id<0 or id>=d.counts.size() or d.counts[id]<=0: return
+	var slot:int=cfg.cast.find(id)
+	var chosen:=int(cfg.cast_traits[slot]) if slot>=0 else 0
+	if slot>=0:_remove_slot(slot)
+	cfg.cast.push_front(id)
+	cfg.cast_traits.push_front(chosen)
+	_sync_cast()
+
+func _put_parent(id:int,slot:int):
+	if id<0 or id>=d.counts.size() or d.counts[id]<=0:return
+	if slot==0:model.set_job(id,d.partner,d.mode)
+	else:model.set_job(d.source,id,1)
+	next_parent=1-slot if d.mode==1 else 0
+	selecting=-1
+	recipe_page=-1
+	selected=id
+
+func _use(id:int):
+	var slot:=next_parent if d.mode==1 else 0
+	_put_parent(id,slot)
+	toast(tx("已放入亲本 ","Loaded parent ")+("A" if slot==0 else "B")+"  ·  "+model.name_of(id))
+	_goto(0)
+
+func _touched(id:int):
+	d.touches[id]+=1
+	if id!=0 and not cfg.mute and d.phase not in ["focus","extra"]: chimes.play_cue("tap")
+
+func _printed(id:int,fresh:bool):
+	if _print_cast(id,fresh): _sync_cast()
+	if d.phase!="focus" and d.phase!="extra":
+		stage.celebrate(id)
+		if not cfg.mute: chimes.play_cue("print")
+		toast((tx("新成员！","Discovered! ") if fresh else tx("复印完成 · ","Copied · "))+model.name_of(id)+"   +%d"%(model.FRESH_COINS if fresh else model.REPEAT_COINS))
+	_stats()
+	if not testing: model.save()
+
+func _phase_changed(old:String):
+	if not cfg.mute: chimes.play_cue("done")
+	if old=="focus":
+		toast(tx("专注完成！","Focus complete!"),4)
+	else: toast(tx("休息结束，奶蛙已经回到工位。","Break over. Everyone is back at work."),8)
+
+func _story(title:String,cast_ids:Array):
+	if not d.album_owned: return
+	var no:int=stage.last_story
+	if no<0 or no>=stage.ACTS.size() or no in cfg.stories: return
+	cfg.stories.append(no)
+	if not testing: _take_picture(title,no,cast_ids)
+
+func toast(s:String,t:=3.5):
+	note_time=t
+	notice=s
+	queue_redraw()
+
+func _goto(i:int):
+	if not PAGES.has(i): return
+	if not page_available(i):
+		i=3
+		shop_tab=Shop.TOOLS
+	elif i==3 and page!=3:
+		shop_tab=Shop.PROPS if d.focus_owned and d.album_owned else Shop.TOOLS
+	if reset_pending:_reset_prompt(false)
+	selecting=-1
+	recipe_page=-1
+	family_pick=-1
+	prop_pick=-1
+	page=i
+	show_panel=true
+	cfg.panel=true
+	_stats()
+	if i==4: _load_photo()
+	if i==6: startup_state=_startup_command("status")
+	_layout()
+	if cfg.hide_ui: _sync_cast()
+
+func _fold():
+	if reset_pending:_reset_prompt(false)
+	if tray_front:
+		tray_front=false
+		_window_layer()
+	show_panel=false
+	cfg.panel=false
+	note_time=0
+	_layout()
+	if cfg.hide_ui: _sync_cast()
+
+func _take_picture(title:String,story_id:=-1,cast_ids:=[]):
+	if not d.album_owned or taking_shot or DisplayServer.get_name()=="headless": return
+	taking_shot=true
+	var generation:=session_generation
+	# Only read pixels from our transparent viewport, never the desktop.
+	note_time=0
+	queue_redraw()
+	await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	if generation!=session_generation:return
+	var snap:=get_viewport().get_texture().get_image()
+	var sx:=snap.get_width()/float(width)
+	var sy:=snap.get_height()/float(get_window().content_scale_size.y)
+	var crop:=Rect2i(roundi(stage.position.x*sx),roundi(stage.position.y*sy),floori(stage._right*sx),floori(stage._height*sy))
+	queue_redraw()
+	var img:=snap.get_region(crop)
+	var bounds:=img.get_used_rect()
+	if not bounds.has_area():
+		taking_shot=false
+		toast(tx("当前没有可拍的角色","No pets in frame"))
+		return
+	img=img.get_region(bounds.grow(3).intersection(Rect2i(Vector2i.ZERO,img.get_size())))
+	var stamp:=Time.get_datetime_string_from_system(false,true)
+	var file_name:=str(int(Time.get_unix_time_from_system()*1000))+".png"
+	var path:=profile_dir.path_join("album").path_join(file_name)
+	if testing:
+		print("PHOTO OK ",img.get_size())
+	elif img.save_png(path)==OK:
+		cfg.album.push_front({"file":file_name,"title":title,"date":stamp,"story":story_id,"actors":cast_ids})
+		if cfg.album.size()>60:
+			var old:Dictionary=cfg.album.pop_back()
+			if str(old.file).get_basename().is_valid_int() and str(old.file).ends_with(".png"): _remove("album/"+str(old.file))
+		album_index=0
+		_load_photo()
+		model.save()
+		if story_id<0: toast(tx("已收进纪念册，可在里面复制图片","Saved. Copy the PNG from Album."))
+	else: toast(tx("保存失败，请检查磁盘空间","Could not save photo"))
+	taking_shot=false
+
+func _photo_path()->String:
+	if cfg.album.is_empty():return ""
+	return profile_dir.path_join("album").path_join(str(cfg.album[album_index].file).get_file())
+
+func _load_photo():
+	album_texture=null
+	var path:=_photo_path()
+	if not path.is_empty() and FileAccess.file_exists(path):
+		var img:=Image.load_from_file(path)
+		if img!=null: album_texture=ImageTexture.create_from_image(img)
+	queue_redraw()
+
+func _process(delta):
+	if shutting_down or not stage: return
+	var now:=Time.get_ticks_msec()
+	var elapsed:=clampf((now-clock_ms)*0.001,0,28800)
+	clock_ms=now
+	# Don't multiply a large catch-up interval after Windows resumes from sleep.
+	if not testing: model.tick(elapsed, elapsed < 10.0)
+	_configure()
+	refresh_time-=delta
+	save_time+=elapsed
+	note_time-=delta
+	if icon_watch:
+		icon_refresh-=delta
+		if icon_refresh<=0.:
+			icon_refresh=1.
+			_poll_icons()
+	if refresh_time<=0:
+		refresh_time=0.25
+		_messages()
+		if show_panel and page==1: _stats()
+		queue_redraw()
+	if save_time>30 and not testing:
+		save_time=0
+		if not model.save(): toast(tx("暂时无法写入存档","Save unavailable"))
+	if not step_hold.is_empty():
+		step_delay-=delta
+		if step_delay<=0:
+			step_delay=0.09
+			_step(step_hold)
+	if DisplayServer.get_name()=="headless": return
+	screen_refresh-=delta
+	if screen_refresh<=0. and not drag_window and stage._held==null and stage.drag_prop_index<0:
+		screen_refresh=2.
+		var screen:=clampi(cfg.screen,0,maxi(0,DisplayServer.get_screen_count()-1))
+		var area:=DisplayServer.screen_get_usable_rect(screen)
+		if area.has_area() and (screen!=cfg.screen or area!=work_area):
+			_layout()
+	var mouse:=DisplayServer.mouse_get_position()
+	if drag_window:
+		var pos:=drag_origin+mouse-drag_point
+		get_window().position=pos.clamp(work_area.position,work_area.end-get_window().size)
+		_mask()
+		return
+	var vp:=Vector2(mouse-get_window().position)*Vector2(get_window().content_scale_size)/Vector2(get_window().size)
+	hovered=vp
+	var h:=_hit(vp)
+	if h!=hover:
+		hover=h
+		queue_redraw()
+		Input.set_default_cursor_shape(Input.CURSOR_MOVE if h in ["title","drag"] and cfg.space!=ROAM else (Input.CURSOR_POINTING_HAND if h!="" and h!="title" else Input.CURSOR_ARROW))
+	_mask()
+
+# On Windows the region controls both painting and mouse input. Partition a
+# union of overlapping sprite bounds into disjoint strips for ALTERNATE fill.
+func _mask():
+	var regions:Array[Rect2]=[]
+	# SetWindowRgn clips drawing as well as input. While Windows moves the
+	# window, keep the entire transparent play strip available between frames.
+	if drag_window:
+		regions.append(Rect2(stage.position,Vector2(desk_width,200)))
+	else:
+		regions=stage.visible_bounds()
+		for i in regions.size():
+			regions[i].position+=stage.position
+	if show_panel: regions.append(Rect2(panel_x+4,panel_y+3,856,507))
+	if not pets_only(): regions.append(dock_rect().grow(6))
+	if not pets_only() and note_time>0 and not notice.is_empty():
+		var span:=minf(width-14,maxf(160,ui_font.get_string_size(notice,HORIZONTAL_ALIGNMENT_LEFT,-1,15).x+44))
+		regions.append(Rect2((width-span)/2,top+1,span,43).grow(2))
+	var size_px:=get_window().size
+	var pixel_ratio:=Vector2(size_px)/Vector2(get_window().content_scale_size)
+	var ys: Array[int]=[]
+	var rects: Array[Rect2i]=[]
+	for r in regions:
+		var lo:=Vector2i((r.position*pixel_ratio).floor()).max(Vector2i.ZERO)
+		var hi:=Vector2i((r.end*pixel_ratio).ceil()).min(size_px)
+		if hi.x<=lo.x or hi.y<=lo.y:continue
+		if lo.y not in ys:ys.append(lo.y)
+		if hi.y not in ys:ys.append(hi.y)
+		rects.append(Rect2i(lo,hi-lo))
+	ys.sort()
+	rects.sort_custom(func(a,b):return a.position.x<b.position.x)
+	var polygon:=PackedVector2Array([Vector2.ZERO])
+	for k in range(1,ys.size()):
+		var y0:=ys[k-1]
+		var y1:=ys[k]
+		var start:=-1
+		var end:=-1
+		for r in rects:
+			if r.position.y>=y1 or r.end.y<=y0:continue
+			if r.position.x>end:
+				if start>=0:_strip(polygon,start,end,y0,y1)
+				start=r.position.x
+			end=maxi(end,r.end.x)
+		if start>=0:_strip(polygon,start,end,y0,y1)
+	if polygon.size()>2 and polygon!=last_mask:
+		DisplayServer.window_set_mouse_passthrough(polygon)
+		last_mask=polygon
+
+func _strip(poly:PackedVector2Array,x:int,right:int,y:int,bottom:int):
+	poly.append(Vector2(x,y))
+	poly.append(Vector2(right,y))
+	poly.append(Vector2(right,bottom))
+	poly.append(Vector2(x,bottom))
+	poly.append(Vector2(x,y))
+	poly.append(Vector2.ZERO)
+
+func _hit(pos:Vector2)->String:
+	for id in hits:
+		if id!="title" and hits[id].has_point(pos): return id
+	if hits.has("title") and hits.title.has_point(pos): return "title"
+	return ""
+
+func _input(e):
+	if shutting_down or not stage: return
+	if reset_pending:
+		if e is InputEventKey and e.pressed and not e.echo and e.keycode==KEY_ESCAPE:
+			_activate("reset_cancel")
+		elif e is InputEventMouseButton and e.pressed:
+			if e.button_index==MOUSE_BUTTON_RIGHT: _activate("reset_cancel")
+			elif e.button_index==MOUSE_BUTTON_LEFT: _activate(_hit(e.position))
+		get_viewport().set_input_as_handled()
+		return
+	if e is InputEventKey and e.pressed and not e.echo:
+		if e.keycode==KEY_ESCAPE and show_panel:
+			if selecting>=0 or recipe_page>=0:_activate("back")
+			else:_fold()
+		if e.keycode==KEY_F6: _activate("debug")
+		if e.keycode==KEY_F7 and model.debug_enabled:
+			if stage._quiet:
+				toast(tx("请先退出安静专注","Leave quiet focus first."))
+			else:
+				note_time=0
+				stage.replay(0)
+		if e.keycode==KEY_F8: _toggle()
+		return
+	if not e is InputEventMouseButton: return
+	if e.pressed and show_panel and page==3 and shop_tab==Shop.PROPS and e.button_index in [MOUSE_BUTTON_LEFT,MOUSE_BUTTON_RIGHT]:
+		var cell:=_hit(e.position)
+		if cell.begins_with("prop_view"):
+			var picked:=int(cell.substr(9))
+			prop_selected=picked
+			if e.button_index==MOUSE_BUTTON_RIGHT:
+				prop_pick=-1
+				_activate("store_prop%d"%picked)
+			elif prop_pick==picked and picked in d.owned:
+				_activate("furn%d"%picked)
+			else:
+				prop_pick=picked
+			queue_redraw()
+			get_viewport().set_input_as_handled()
+			return
+	# Gallery shortcuts take priority over the global right-click fold.
+	# Only a previous portrait click on this visit can enable adding a pet.
+	# The initial preview, including one opened from the Nursery, is read-only.
+	if e.pressed and show_panel and page==2 and e.button_index in [MOUSE_BUTTON_LEFT,MOUSE_BUTTON_RIGHT]:
+		var cell:=_hit(e.position)
+		if cell.begins_with("pet"):
+			selected=int(cell.substr(3))
+			var repeat_pick:bool=family_pick==selected
+			var known:bool=d.counts[selected]>0
+			family_pick=selected if known and e.button_index==MOUSE_BUTTON_LEFT else -1
+			if known and e.button_index==MOUSE_BUTTON_RIGHT:
+				_activate("cast_remove")
+			elif known and repeat_pick and not e.shift_pressed:
+				_activate("cast_add")
+			else:queue_redraw()
+			get_viewport().set_input_as_handled()
+			return
+		if cell.begins_with("variant") and e.button_index==MOUSE_BUTTON_RIGHT:
+			_activate("recall"+cell.right(1))
+			get_viewport().set_input_as_handled()
+			return
+		if e.button_index==MOUSE_BUTTON_RIGHT and Rect2(panel_x+4,panel_y+3,856,507).has_point(e.position):
+			return
+	if e.button_index==MOUSE_BUTTON_RIGHT and e.pressed:
+		_toggle()
+		return
+	if e.button_index!=MOUSE_BUTTON_LEFT: return
+	if not e.pressed:
+		step_hold=""
+		if drag_window:
+			drag_window=false
+			var anchor:=_drag_anchor(work_area,get_window().size,get_window().content_scale_size,desk_width,
+					stage.position,drag_origin,get_window().position,Vector2(cfg.x,cfg.y))
+			cfg.x=anchor.x
+			cfg.y=anchor.y
+			_mask()
+			_save_layout()
+		return
+	var id:=_hit(e.position)
+	if id in ["title","drag"]:
+		if cfg.space==ROAM:return
+		drag_window=true
+		drag_origin=get_window().position
+		drag_point=DisplayServer.mouse_get_position()
+		_mask()
+	elif not id.is_empty():
+		_activate(id)
+
+func _toggle():
+	if show_panel: _fold()
+	else: _goto(page)
+
+static func _zoom_step(current:int, direction:int) -> int:
+	var index:=ZOOM_STEPS.bsearch(current,direction<0)
+	if direction<0: index-=1
+	return ZOOM_STEPS[clampi(index,0,ZOOM_STEPS.size()-1)]
+
+func _step(id:String):
+	var k:=id.left(-1)
+	var n:=1 if id.ends_with("+") else -1
+	if k in ["focus_min","short_min","long_min"]: d[k]=clampi(d[k]+n,1,240)
+	else:
+		match k:
+			"scale": cfg.scale=_zoom_step(cfg.scale,n)
+			"limit":
+				cfg.limit=clampi(cfg.limit+n,1,model.MAX_CAST)
+				cfg.limits[str(cfg.space)]=cfg.limit
+			"screen": cfg.screen=posmod(int(cfg.screen)+n,maxi(1,DisplayServer.get_screen_count()))
+		_layout()
+		_sync_cast()
+	queue_redraw()
+
+func _reset_prompt(open:bool):
+	reset_pending=open
+	stage.set_process_input(not open)
+	stage.set_process(not open)
+	drag_window=false
+	step_hold=""
+	note_time=0
+	hits.clear()
+	queue_redraw()
+
+func _reset_save():
+	var result:int=model.reset_progress()
+	if result==model.ResetResult.REFUSED:return
+	if result==model.ResetResult.WRITE_FAILED:
+		toast(tx("无法写入新存档，重置已取消。","Save failed. Reset cancelled."),5.)
+		return
+	session_generation+=1
+	taking_shot=false
+	chimes.stop()
+	d=model.data
+	cfg=d.ui
+	album_texture=null
+	album_index=0
+	selected=d.source
+	next_parent=0
+	shop_tab=Shop.TOOLS
+	prop_selected=1
+	show_legacy=false
+	stage.reset_session()
+	stage.furniture_positions=cfg.furniture_positions
+	_goto(0)
+	_sync_cast()
+	save_time=0.
+	clock_ms=Time.get_ticks_msec()
+	if result==model.ResetResult.CLEANUP_FAILED:
+		toast(tx("进度已重置，部分旧照片或备份未能删除。","Reset complete. Could not remove some photos or backups."),7.)
+	else:
+		toast(tx("已重置。点播放键开始繁育。","Reset complete. Press Play to start breeding."),4.)
+
+func _activate(id:String):
+	if id.is_empty(): return
+	if reset_pending:
+		if id in ["reset_cancel","reset_confirm"]:
+			_reset_prompt(false)
+			if id=="reset_confirm" and model.debug_enabled and show_panel and page==6:_reset_save()
+		return
+	if id in ["reset_confirm","reset_cancel"]:return
+	# Guard shortcuts, pending clicks and direct calls as well as the navigation.
+	if not d.focus_owned and (id in ["watch","start","break","stop","skip","pause","auto_next","overtime","quiet"] or id.left(-1) in ["focus_min","short_min","long_min"]):
+		_goto(1)
+		return
+	if not d.album_owned and id in ["shot","shoot","folder","copy","prev","next","story","replay"]:
+		_goto(4)
+		return
+	if id in ["startup","startup_update"]:
+		_startup_clicked(id=="startup_update")
+		return
+	if id=="debug_reset":
+		if model.debug_enabled and show_panel and page==6:_reset_prompt(true)
+		return
+	if id=="debug" or id.begins_with("boost"):
+		if id=="debug":
+			model.debug_enabled=not model.debug_enabled
+		else:
+			model.debug_rate=model.DEBUG_RATES[int(id.substr(5))]
+			model.debug_enabled=true
+		toast(tx("复印调试加速  %d×","Copier debug speed  %d×")%model.debug_rate if model.debug_enabled else tx("复印速度已恢复","Copier back to normal"),2.0)
+		return
+	if id.begins_with("pg"):
+		_goto(int(id.substr(2)))
+	elif id in ["md0","md1"]:
+		model.set_job(d.source,d.partner,int(id.right(1)))
+		next_parent=0
+	elif id.begins_with("parent"):
+		selecting=int(id.right(1))
+	elif id.begins_with("choose"):
+		var c:=int(id.substr(6))
+		if d.counts[c]>0:_put_parent(c,selecting)
+		else:
+			selected=c
+			_goto(2)
+	elif id.begins_with("turn"):
+		var slot:=int(id.substr(4,1))
+		var ids:=discovered()
+		var old:int=d.source if slot==0 else d.partner
+		_put_parent(ids[posmod(ids.find(old)+(1 if id.ends_with("1") else -1),ids.size())],slot)
+	elif id.begins_with("route"):
+		var pair:Array=model.PAIRS[int(id.substr(5))]
+		if model.set_pair(pair[0],pair[1]):
+			recipe_page=-1
+			next_parent=0
+		else:
+			selected=pair[0] if d.counts[pair[0]]==0 else pair[1]
+			_goto(2)
+			toast(tx("先找到这个亲本。","Find this parent first."))
+	elif id.begins_with("pet"):
+		selected=int(id.substr(3))
+	elif id in ["space0","space1","space3"]:
+		cfg.space=int(id.substr(5))
+		cfg.limit=int(cfg.limits[str(cfg.space)])
+		_layout()
+		_sync_cast()
+	elif id in ["shop_tools","shop_props","shop_traits","family_traits"]:
+		prop_pick=-1
+		if id=="family_traits":_goto(3)
+		shop_tab=Shop.TOOLS if id=="shop_tools" else (Shop.PROPS if id=="shop_props" else Shop.TRAITS)
+		if shop_tab==Shop.TRAITS and not model.has_trait(selected,0):selected=d.source
+	elif id in ["species_prev","species_next"]:
+		var ids:=discovered()
+		selected=ids[posmod(ids.find(selected)+(1 if id=="species_next" else -1),ids.size())]
+	elif id.begins_with("unlock_trait"):
+		if not show_panel or page!=3 or shop_tab!=Shop.TRAITS: return
+		var t:=int(id.right(1))
+		if model.has_trait(selected,t):return
+		if model.buy_trait(selected,t):
+			toast(tx("已解锁%s%s，点「出场」添加到桌面。","Unlocked %s %s. Press Add to place one.")%[model.trait_name(t),model.name_of(selected)])
+		else:
+			toast(tx("还差 %d 枚奶币。","Need %d more coins.")%maxi(0,model.TRAIT_COST-d.coins))
+	elif id.begins_with("variant") or id.begins_with("recall"):
+		_change_cast(selected,id.begins_with("variant"),int(id.right(1)))
+	elif id in ["tool_focus","tool_album"]:
+		if not show_panel or page!=3 or shop_tab!=Shop.TOOLS: return
+		var focus:=id=="tool_focus"
+		var which:=1 if focus else 4
+		var cost:int=model.FOCUS_COST if focus else model.ALBUM_COST
+		if page_available(which):
+			_goto(which)
+		elif model.unlock("focus" if focus else "album"):
+			_goto(which)
+			toast(tx("已解锁","Unlocked") + " · " + local(PAGES[which]))
+		else:
+			toast(tx("还差 %d 枚奶币，挂机每分钟得 1 枚","Need %d more coins. Earn 1 per minute.")%(cost-d.coins))
+	elif id=="legacy_props":
+		prop_pick=-1
+		var retired:=legacy_props()
+		show_legacy=not show_legacy and not retired.is_empty()
+		prop_selected=retired[0] if show_legacy else 1
+	elif id.begins_with("prop_view"):
+		prop_selected=int(id.substr(9))
+		prop_pick=prop_selected
+	elif id.begins_with("store_prop"):
+		if not show_panel or page!=3 or shop_tab!=Shop.PROPS:return
+		var slot:int=d.placed.rfind(int(id.substr(10)))
+		if slot>=0:
+			d.placed.remove_at(slot)
+			_sync_cast()
+	elif id.begins_with("furn"):
+		var i:=int(id.substr(4))
+		if not show_panel or page!=3 or shop_tab!=Shop.PROPS:return
+		if i not in model.SHOP_PROPS and i not in d.owned:return
+		if i not in d.owned and not model.buy(i):
+			toast(tx("还差 %d 枚奶币，挂机每分钟得 1 枚。","Need %d more coins. Earn 1 per minute.")%(model.price(i)-d.coins))
+		else:
+			prop_pick=i
+			if d.placed.size()>=model.MAX_FURNITURE:
+				var stored:int=d.placed.pop_front()
+				toast(tx("已收起最早摆放的%s，可在商店重新摆放。","Stored %s to make space. Place it again in the shop.")%model.prop_name(stored))
+			d.placed.append(i)
+		_sync_cast()
+	elif id.ends_with("+") or id.ends_with("-"):
+		_step(id)
+		if id.contains("_min"):
+			step_delay=0.46
+			step_hold=id
+	else:
+		match id:
+			"lang":
+				d.lang="en" if d.lang=="zh" else "zh"
+				note_time=0
+				_stats()
+			"collapse":_fold()
+			"toggle":_toggle()
+			"nursery":_goto(0)
+			"watch":_goto(1)
+			"run": d.auto_print=not d.auto_print
+			"rush":
+				if show_panel and page==0 and model.rush_price()>0:
+					if not model.rush(): toast(tx("奶币不足","Not enough coins"))
+			"hide_ui":cfg.hide_ui=not cfg.hide_ui
+			"icon_bounce":
+				cfg.icon_bounce=not cfg.icon_bounce
+				_icon_mode()
+			"sound","mute":
+				cfg.mute=not cfg.mute
+				if not cfg.mute: chimes.play_cue("tap")
+				else: chimes.stop()
+			"fullscreen","newpet","quiet":
+				cfg[id]=not cfg[id]
+				_flag()
+			"behind":
+				if testing or (tray_pid>0 and OS.is_process_running(tray_pid)):
+					cfg.behind=not cfg.behind
+					tray_front=false
+					_window_layer()
+				else:toast(tx("请将 MilkyDesk.exe 放在游戏目录后重启。","Restore MilkyDesk.exe next to the game and restart."))
+			"hide","hidetray":
+				if desk_ready: _touch_file("hide.req")
+				elif not testing: get_window().mode=Window.MODE_MINIMIZED
+			"offspring":
+				if model.preview()>=0:
+					selected=model.preview()
+					_goto(2)
+			"book":recipe_page=0
+			"book_prev":recipe_page=posmod(recipe_page-1,ceili(model.PAIRS.size()/8.))
+			"book_next":recipe_page=posmod(recipe_page+1,ceili(model.PAIRS.size()/8.))
+			"back":
+				recipe_page=-1
+				selecting=-1
+			"new_pair":
+				if model.next_pair():next_parent=0
+			"try_clue":
+				var path:Array=model.route_for(selected)
+				if not path.is_empty() and model.set_pair(path[0],path[1]):
+					next_parent=0
+					_goto(0)
+			"use","use_b":
+				if id=="use":
+					model.set_job(selected,d.partner,1)
+					next_parent=1
+				else:_put_parent(selected,1)
+				_goto(0)
+			"cast_add":_change_cast(selected,true)
+			"cast_remove":_change_cast(selected,false)
+			"pin":
+				if selected in cfg.cast.slice(0,cfg.limit): _change_cast(selected,false)
+				else: _pin(selected)
+			"auto_next","overtime":
+				d[id]=not d[id]
+				if d[id]: d["auto_next" if id=="overtime" else "overtime"]=false
+			"start":model.start_focus()
+			"pause":d.paused=not d.paused
+			"break":model.start_break()
+			"skip":model.skip_timer()
+			"stop":model.stop_timer()
+			"shot","shoot": _take_picture(tx("桌角快照","Desk snapshot"))
+			"folder":OS.shell_open(profile_dir.path_join("album"))
+			"copy":
+				if not album_texture: toast(tx("先拍一张照片吧","Take a picture first."))
+				elif FileAccess.file_exists(helper) and OS.execute(helper,["copy",_photo_path()])==0: toast(tx("图片已复制","Image copied."))
+				else: toast(tx("未能复制，请从相册目录打开 PNG","Open the PNG from the album folder."))
+			"prev","next":
+				if cfg.album.size()>0:
+					album_index=posmod(album_index+(1 if id=="next" else -1),cfg.album.size())
+					_load_photo()
+			"story","replay":
+				if d.phase in ["focus","extra"] and cfg.quiet and not d.paused:
+					toast(tx("请先退出安静专注","Leave quiet focus first."))
+				elif id=="story": stage.play_story()
+				elif not cfg.album.is_empty() and int(cfg.album[album_index].get("story",-1)) in range(stage.ACTS.size()):
+					stage.replay(int(cfg.album[album_index].story))
+				else: toast(tx("请选择小剧场照片进行重演","Pick a skit premiere first."))
+			"exit":_finish()
+	queue_redraw()
+	if not testing and not shutting_down: model.save()
+
+func _notification(what):
+	if what==NOTIFICATION_WM_CLOSE_REQUEST: _finish()
+	if what==NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+		step_hold=""
+		drag_window=false
+
+func _finish():
+	if shutting_down:return
+	shutting_down=true
+	if session_owner:
+		_remove("roam.flag")
+		model.save()
+		_remove("session.pid")
+	get_tree().quit()
+
+func _exit_tree():
+	if session_owner and not shutting_down:
+		_remove("roam.flag")
+		model.save()
+		_remove("session.pid")
+
+# Integration probe uses a temporary in-memory session. No player saves or clipboard.
+func _verify():
+	cfg.mute=true
+	var pictures := DisplayServer.get_name()!="headless"
+	var folder:=OS.get_environment("MILKYFROG_VERIFY")
+	if folder.is_empty(): folder=OS.get_user_data_dir()
+	await get_tree().process_frame
+	note_time=0
+	model.tick(12)
+	d.coins=600
+	_goto(3)
+	_activate("tool_focus")
+	_goto(3)
+	_activate("tool_album")
+	if not d.focus_owned or not d.album_owned:
+		get_tree().quit(1)
+		return
+	for i in [0,1,2,3,4,6]:
+		_goto(i)
+		if i==1:
+			_activate("start")
+			model.tick(2)
+			_activate("pause")
+		if i==2:
+			model.stop_timer()
+			d.coins=600
+			for c in model.ACTIVE: d.counts[c]=1
+			_sync_cast()
+			_activate("pet13")
+		if i==3:
+			_activate("shop_props")
+			_activate("furn0")
+			_activate("furn5")
+			_activate("shop_traits")
+			_activate("unlock_trait1")
+			_activate("variant1")
+			if not model.has_trait(selected,1) or 1 not in cfg.cast_traits:
+				get_tree().quit(1)
+				return
+			_activate("shop_props")
+		if i==4:
+			_pin(1)
+			_pin(2)
+			_pin(7)
+		await get_tree().process_frame
+		await get_tree().process_frame
+		print("VIEW ",i," buttons=",hits.size())
+		if pictures:
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png(folder.path_join("view%d.png"%i))
+	_activate("lang")
+	_goto(0)
+	model.set_pair(7,7)
+	model.tick(31.0)
+	note_time=0
+	await get_tree().process_frame
+	if pictures:
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png(folder.path_join("view-en.png"))
+		await _take_picture("test")
+	_fold()
+	cfg.scale=175
+	d.lang="zh"
+	cfg.cast=[0,2,6,1,9,11,5,16,15,7]
+	cfg.cast_traits=[]
+	d.placed=[7,8,7,8]
+	_activate("space3")
+	await get_tree().process_frame
+	if pictures:
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png(folder.path_join("view8.png"))
+		# Capture the settings panel alone, without pets peeking around its edges.
+		stage.hide()
+		_goto(6)
+		await get_tree().process_frame
+		await RenderingServer.frame_post_draw
+		var image:=get_viewport().get_texture().get_image()
+		var ratio:=Vector2(get_window().size)/Vector2(get_window().content_scale_size)
+		image.get_region(Rect2i(Vector2i((Vector2(panel_x,panel_y)*ratio).round()),Vector2i((Vector2(864,510)*ratio).floor()))).save_png(folder.path_join("Settings.png"))
+		stage.show()
+	print("PROBE COMPLETE ", d.total, " copies, phase=",d.phase, " last=",d.last_id)
+	get_tree().quit()

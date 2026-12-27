@@ -1,0 +1,183 @@
+extends SceneTree
+
+# Run with -- --verify so that the main scene uses an in-memory game.
+var game
+var checks:=0
+var errors:=0
+
+func _init() -> void:
+	if "--verify" not in OS.get_cmdline_user_args() or DisplayServer.get_name()=="headless":
+		quit(2)
+		return
+	_run.call_deferred()
+
+func _check(ok:bool,why:String) -> void:
+	checks+=1
+	if not ok:
+		printerr("Menu check failed: ",why)
+		errors+=1
+
+func _settle() -> void:
+	await process_frame
+	await process_frame
+	await RenderingServer.frame_post_draw
+
+func _click(id:String,button:=MOUSE_BUTTON_LEFT) -> void:
+	if not game.hits.has(id):
+		_check(false,"missing "+id)
+		return
+	var p:Vector2=game.hits[id].get_center()
+	_check(game._hit(p)==id,"hit "+id)
+	for down in [true,false]:
+		var e:=InputEventMouseButton.new()
+		e.button_index=button
+		e.position=p
+		e.pressed=down
+		root.push_input(e,true)
+	await _settle()
+
+func _spot() -> Vector2:
+	return Vector2(root.position)+game.stage.position*Vector2(root.size)/Vector2(root.content_scale_size)
+
+func _press(p:Vector2,down:bool):
+	var e:=InputEventMouseButton.new()
+	e.position=p
+	e.button_index=MOUSE_BUTTON_LEFT
+	e.pressed=down
+	root.push_input(e,true)
+
+func _check_drag(key:String,dir:int):
+	var p:Vector2=game.hits[key].get_center()
+	var original:Vector2i=root.position
+	_press(p,true)
+	_check(game.drag_window,"window drag begins "+key)
+	game.drag_point.y-=dir*23
+	for n in 4:
+		var b=game.stage._buddies[0]
+		b.x=game.stage._fit_x(b,game.stage._right*(.2+n*.19))
+		b.target=b.x
+		game.stage._pose(b)
+		await _settle()
+		var ratio:=Vector2(root.size)/Vector2(root.content_scale_size)
+		for frac in [.12,.56,.83]:
+			var pt:Vector2=(game.stage.position+Vector2(frac*game.desk_width,60))*ratio
+			_check(Geometry2D.is_point_in_polygon(pt,game.last_mask),"full strip stays visible during "+key)
+	game.drag_point=DisplayServer.mouse_get_position()
+	await _settle()
+	_press(p,false)
+	await _settle()
+	_check(not game.drag_window and original==root.position,"window drag released "+key)
+	var gap:Vector2=(game.stage.position+Vector2(game.desk_width-45,25))*Vector2(root.size)/Vector2(root.content_scale_size)
+	_check(not Geometry2D.is_point_in_polygon(gap,game.last_mask),"empty pixels pass through after "+key)
+
+func _check_parent_drop():
+	var b=game.stage._buddies[0]
+	var from:Vector2=b.center-Vector2(0,b.size.y*.4)
+	var dest:Vector2=game.hits.nursery.get_center()
+	_check(game.stage.nursery_box.has_point(dest-game.stage.position),"avatar and nursery drop coincide")
+	_press(from+game.stage.position,true)
+	var motion:=InputEventMouseMotion.new()
+	motion.position=dest
+	motion.button_mask=MOUSE_BUTTON_MASK_LEFT
+	root.push_input(motion,true)
+	_check(game.stage._dragging and game.stage.visible_bounds()==[Rect2(0,0,game.desk_width,200)],"moving pet keeps whole strip visible")
+	_press(dest,false)
+	await _settle()
+	_check(game.show_panel and game.page==0 and game.d.source==b.id,"avatar accepted a parent")
+
+func _run() -> void:
+	game=load("res://main.tscn").instantiate()
+	game.set_meta("external_test",true)
+	root.add_child(game)
+	game.cfg.mute=true
+	game.d.coins=game.model.FOCUS_COST+game.model.ALBUM_COST
+	_check(game.model.unlock("album") and game.model.unlock("focus"),"tools unlocked")
+	game.note_time=0
+	var out:=OS.get_environment("MILKYFROG_VERIFY")
+	game.cfg.space=1
+	game.cfg.x=1.
+	game.cfg.y=1.
+	game.cfg.scale=100
+	game.model.set_pair(9,9)
+	game.d.progress=game.model.duration()*.65
+	game._fold()
+	await _settle()
+	_check(not game.hits.has("watch") and game.dock_rect().size==Vector2(92,104),"compact B even with tools")
+	if not out.is_empty():root.get_texture().get_image().save_png(out.path_join("Milkyfrog-Idle.png"))
+	await _check_drag("drag",-1)
+	await _check_parent_drop()
+	await _check_drag("title",-1)
+	await _click("pg1")
+	await _click("start")
+	await _click("pause")
+	_check(game.d.paused and game.hits.has("watch"),"paused timer visible")
+	await _click("skip")
+	_check(game.d.phase=="short" and game.hits.has("watch"),"break visible")
+	await _click("stop")
+	_check(not game.hits.has("watch"),"stopped timer compact")
+	await _click("start")
+	game.model.tick(396)
+	game.note_time=0
+	game._fold()
+	await _settle()
+	_check(game.hits.has("watch") and game.dock_rect().size==Vector2(92,136),"expanded B")
+	if not out.is_empty():root.get_texture().get_image().save_png(out.path_join("Milkyfrog-Timing.png"))
+	for placement in [Vector2(0.,0.),Vector2(1.,1.)]:
+		for mode in [1,3,0]:
+			game.cfg.x=placement.x
+			game.cfg.y=placement.y
+			game.cfg.space=mode
+			game.cfg.scale=100
+			game._fold()
+			await _settle()
+			var folded:=_spot()
+			var expected:Vector2i=game._layout_metrics(game.work_area.size,game.cfg.scale,mode,false).pixels
+			_check(Vector2(expected-root.size).length()<=1.01,"restored window size after layout change %s %s %s"%[mode,expected,root.size])
+			await _click("watch")
+			var opened:=_spot()
+			_check(game.show_panel and game.page==1,"watch opens focus")
+			if mode==3:
+				_check(game.panel_y==root.content_scale_size.y-710 and game.stage.position==Vector2.ZERO,"roaming panel stays above bottom-right dock")
+				_check(not game.hits.has("drag"),"full-area dock is fixed")
+			else:
+				_check(game.panel_y==(200 if placement.y==0. else 0),"direction")
+			_check(game.dock_rect().encloses(game.hits.watch) and game.dock_rect().encloses(game.hits.nursery),"timer follows strip")
+			_check(game.hits.collapse.get_center().y==game.panel_y+45,"panel target")
+			_check(opened.distance_to(folded)<=1.5 or game.actual_scale!=game.folded_scale,"same screen position %d %s %s %s %s"%[mode,placement,folded,opened,game.work_area])
+			var frame:=root.get_texture().get_image()
+			var ratio:=Vector2(root.size)/Vector2(root.content_scale_size)
+			for key in ["collapse","watch","pg1"]:
+				var p:=Vector2i(game.hits[key].get_center()*ratio)
+				_check(frame.get_pixelv(p).a>0.85,"control drawn: "+key)
+			if mode==1 and not out.is_empty():
+				frame.save_png(out.path_join("Menu-Down.png" if placement.y==0. else "Menu-Up.png"))
+			await _click("pg2")
+			_check(opened.distance_to(_spot())<=1.,"tab change")
+			await _click("pet0",MOUSE_BUTTON_RIGHT)
+			_check(game.show_panel and game.page==2,"gallery RMB")
+			await _click("shot")
+			await _settle()
+			_check(not game.taking_shot,"stage photo")
+			await _click("collapse")
+			_check(not game.show_panel and _spot().distance_to(folded)<=1.,"restored after folding")
+	await _click("toggle")
+	await _click("pg6")
+	await _click("space3")
+	_check(game.hits.has("icon_bounce"),"icon setting available when roaming")
+	await _click("icon_bounce")
+	_check(not game.cfg.icon_bounce and not game.icon_watch,"disable icon collisions without file access")
+	await _click("hide_ui")
+	await _click("collapse")
+	_check(game.hits.is_empty() and not game.stage.nursery_box.has_area(),"hidden dock has no hit targets")
+	_check(game.stage._prop_boxes.is_empty() and game.d.placed==[8],"pet-only leaves furniture saved")
+	var mouse:=InputEventMouseButton.new()
+	mouse.button_index=MOUSE_BUTTON_RIGHT
+	mouse.position=game.stage.position+game.stage._buddies[0].box.get_center()
+	mouse.pressed=true
+	root.push_input(mouse,true)
+	mouse.pressed=false
+	root.push_input(mouse,true)
+	await _settle()
+	_check(game.show_panel and game.hits.has("hide_ui") and game.stage._prop_boxes.size()==1,"right click recovers the menu and furniture")
+	print("Milkyfrog menu checks: %d, failures: %d"%[checks,errors])
+	quit(errors)

@@ -1,0 +1,2 @@
+// The tray helper shares the main application's multi-resolution icon.
+1 ICON "milky-icon.ico"

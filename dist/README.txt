@@ -1,0 +1,59 @@
+Milkyfrog   /   Please Don't Photocopy Milkyfrog
+Windows x64, version 1.8.0
+
+Extract the entire archive and open Milkyfrog.exe. Keep MilkyDesk.exe beside it for the tray, startup shortcut, desktop icon collisions and other Windows features. No installation or internet connection is needed. Choose EN at the bottom of the sidebar for English.
+
+Your first minute
+
+Milkyfrog and Milky Rooster are already paired. Give them a minute to meet Milk Angel. Click a pet to make it jump and react. One click is enough to make Milkyfrog laugh.
+
+Hover over the portrait ring on the right to check the time left. Click it to open the Nursery. Click either parent to change it, or drag a pet onto the ring. You keep both parents and can pick the same one twice. Try two roosters for a Milky Egg.
+
+Choose Try a new pair to look for a new species. Recipes lists 20 pairings across 14 species. Unlisted pairs produce a copy of either parent. Choose Clone for an exact copy.
+
+Your first three discoveries take one minute each. The next three take 10, 20 and 30 minutes. Later discoveries, repeats and clones take one hour each. Short and hour-long jobs keep separate progress when you change parents.
+
+Rush an hour-long job once for 30 coins to skip 15 minutes. With less time left, Finish now costs one coin per 30 seconds remaining, rounded up. You start with 35 coins and earn one per minute, plus 20 for a discovery or 32 for a repeat.
+
+Family and furniture
+
+In Family, click a portrait to see details. Click it again to add a pet, or right-click to recall one. Each copy you collect lets you place one more of that species. Both starters count. You can bring recalled pets back at any time.
+
+Open Traits from Family or Shop. Each trait costs 60 coins per species and stays unlocked. Giggly pets get happy more easily, Grumpy pets get angry and Sleepy pets get lazy. All traits share the same species count. When every copy is out, you can switch a pet's trait.
+
+In Shop, select Furniture, choose an item and click Buy & place. The plant is free. The first purchase costs 20 coins and each new type costs 20 more. Select an owned item, then left-click it again to add another for free or right-click to put one away. A ninth piece replaces the earliest of the eight on your desk.
+
+Click furniture to call the nearest pet. Drag it sideways to rearrange it. Hold Shift while dragging if a pet is in the way. When a group effect triggers, it affects all eligible pets nearby. After a pet uses the Workstation, it and its neighbors share one mood. Happy, angry and lazy are equally likely.
+
+Desktop settings
+
+Corner keeps pets in a compact group. Walk lets them wander across the screen in a row. Drag the title area or the four dots on the dock to move either layout.
+
+Free roam lets pets wander anywhere in the selected monitor's work area. Drag a pet to move it. Furniture stays along the bottom. Select each layout in Settings to set its own pet limit from 1 to 10.
+
+Turn on Bounce off desktop icons in Free roam to let pets bounce off shortcuts. The game asks Windows Explorer for icon positions and sizes only. It does not read file names or contents, open shortcuts or move them. If Explorer cannot provide icon positions, pets keep roaming.
+
+Turn on Pets only and fold the panel to temporarily hide the dock and furniture. Right-click a pet or double-click the tray icon to reopen the panel. Esc goes back or folds the panel. Ctrl + Alt + F9 hides or restores the entire game.
+
+Behind apps keeps pets under other windows. Press Win+D to show your desktop. Double-click the tray icon to bring the panel forward temporarily. Fold it to return to the desktop.
+
+Start at login is off by default. Turning it on creates Milkyfrog.lnk in your Windows account's Startup folder. If you move the game folder, launch the game from its new location and choose Update path. Turn the option off to remove the shortcut.
+
+Focus and Album
+
+Open Shop and choose Tools to unlock Focus for 25 coins or Album for 40. Both unlocks last for the current save and add the tool to the sidebar.
+
+Focus defaults to 25 minutes of work, a 5-minute break and a 15-minute break every fourth session. Every five accumulated minutes of focus earn 2 coins and advance breeding by one minute. If breeding is paused, the extra time is saved until you resume. Choose automatic cycles or count up after focus. The clock disappears from the dock when the timer stops.
+
+Album keeps the latest 60 snapshots, including skit premieres. Take a photo anytime or replay a skit from its photo. Only the game layer is captured. Quiet focus pauses skits.
+
+Saves and debugging
+
+The game saves automatically and credits up to eight hours of offline progress. Only the current timer runs to completion while away. To back up your game, choose Save & quit and copy the entire folder below.
+%APPDATA%\Godot\app_userdata\Milkyfrog\
+
+Enable Debug speed in Settings or press F6 with the game in focus. The 30x, 120x and 600x speeds apply to automatic jobs while the game is running. Rewards persist and speed resets on restart. Press F7 in debug mode for a group jump.
+
+Reset save followed by Erase all progress permanently deletes progress, purchases, history, album photos and the old save backup. Copy important photos elsewhere first. Press Esc to cancel before confirming. Preferences and debug speed stay in place. Breeding pauses until you press Play.
+
+Fan project using supplied Milkyfrog meme art. Some full bodies and poses were completed with generative AI. AI assistance was used for development and writing. Built with Godot Engine. See Godot-LICENSES.txt for engine notices.
