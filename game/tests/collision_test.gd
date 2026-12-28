@@ -40,13 +40,77 @@ func _separated(bodies: Array) -> void:
 			var hit: Vector3=stage._alpha_contact(a,b)
 			_check(hit.x==0.0,"opaque overlap %d/%d depth=%s centers=%s %s"%[a.id,b.id,hit.x,a.center,b.center])
 
-func _hit_wall(moving, stationary) -> void:
-	var mark: float = stationary.x
-	moving.vx = 295.0
-	moving.motion = 0.91
-	_frames(8)
-	_check(is_equal_approx(stationary.x, mark) and stationary.impact_count == 0, "fixed pet moved")
-	_check(moving.vx < 0 and moving.impact_count == 1, "visitor should rebound")
+func _hit_performer(pair:Array, label:String) -> void:
+	var egg=pair[0]
+	var actor=pair[1]
+	egg.vx=640.
+	egg.motion=.95
+	for tick in 45:
+		_frames(1,1./60.)
+		if actor.impact_count>0:break
+	_check(egg.impact_count>0 and actor.impact_count>0 and actor.vx>0.,label+" should receive the impact")
+	# A one-off separation correction alone does not count as knockback.
+	var at_hit:float=actor.x
+	_frames(6,1./60.)
+	_check(actor.x>at_hit+3. and actor.vx>0.,label+" lost momentum on the next animation frame")
+
+func _animation_contacts() -> void:
+	var saved:int=stage._rng.state
+	stage._rng.seed=185
+	for id in [0,5]:
+		for happy in [false,true]:
+			var pair:=_arrange([2,id],[160,340])
+			var actor=pair[1]
+			if happy:stage.set_mood(1,"happy")
+			else:stage._tap_jump(actor)
+			_frames(48,1./60.)
+			var start:float=actor.laugh_time
+			var clock:float=stage._clock
+			var label:="laugh %d, happy=%s"%[id,happy]
+			_check(start>.7 and actor.joy_laugh==happy,label+" did not start")
+			_hit_performer(pair,label)
+			_check(actor.joy_laugh==happy and absf(actor.laugh_time-start-(stage._clock-clock))<.002,label+" was reset or paused")
+	# In full desktop roam a charging pet must move the laughing body in
+	# screen depth, independently of the height of its reaction jump.
+	var vertical:=_arrange([2,0],[450,450])
+	stage.configure(1440,900,"zh",false,false,0,0.2,true)
+	for i in 2:
+		var pet=vertical[i]
+		pet.x=450.
+		pet.target=pet.x
+		pet.floor_y=290.+270.*i
+		pet.goal_y=pet.floor_y
+		stage._pose(pet)
+	stage.set_mood(1,"happy")
+	stage.set_mood(0,"angry")
+	vertical[0].drift_y=660.
+	vertical[0].motion=.95
+	for tick in 60:
+		_frames(1,1./60.)
+		if vertical[1].impact_count>0:break
+	var y:float=vertical[1].floor_y
+	_check(vertical[1].impact_count>0 and vertical[1].drift_y>0.,"laughing frog should take vertical impulse")
+	_frames(6,1./60.)
+	_check(vertical[1].floor_y>y+3. and vertical[1].joy_laugh,"vertical knockback should continue through laughter")
+	for id in [0,1,2,6,11]:
+		var idle:=_arrange([2,id],[160,340])
+		_check(stage._start_idle(idle[1]),"start idle %d"%id)
+		_frames(15,1./60.)
+		_hit_performer(idle,"idle %d"%id)
+		_check(idle[1].idle_age<0.,"contact interrupts idle %d"%id)
+	var prone:=_arrange([2,1],[160,340])
+	prone[1].fallen=1.3
+	_hit_performer(prone,"fallen minifrog")
+	for scene in [7,0]:
+		var cast:=_arrange([2,9],[160,340])
+		cast[0].motion=.95 # only the rooster can be cast in the solo skit
+		stage.replay(scene)
+		if scene==0:stage._age=1.11
+		_check(cast[1] in stage._actors,"missing performer %d"%scene)
+		_hit_performer(cast,"skit %d"%scene)
+		_check(stage._scene==scene and cast[1] in stage._actors,"contact should not cancel skit %d"%scene)
+		if scene==0:_check(cast[1].jump_offset>10.,"group jump was interrupted by an impact")
+	stage._rng.state=saved
 
 
 func _pixel_regression() -> void:
@@ -127,14 +191,26 @@ func _real_frame_regression() -> void:
 	frog.activity=1
 	stage._pose(frog)
 	_check(frog.alpha==stage._alpha_cache[stage.expressions[2]],"sleep alpha does not match the visible texture")
-	_check(stage._start_idle(frog),"start the phone sequence")
-	for age in [0.1,1.,2.45,3.5]:
-		frog.idle_age=age
+	var rng_state:int=stage._rng.state
+	stage._rng.seed=185
+	var spans:={}
+	for attempt in 8:
+		_check(stage._start_idle(frog),"start the phone sequence")
+		var glance:float=frog.idle_span-2.12
+		spans[glance]=true
+		_check(glance-.21>=2. and glance-.21<=7.,"phone reading duration outside 2–7 s")
+		for sample in [[.1,"lower"],[.22,"screen"],[glance-.1,"screen"],[glance+.1,"glance"],[glance+1.14,"glance"],[glance+1.16,"lower"],[glance+1.83,"lower"]]:
+			frog.idle_age=sample[0]
+			stage._pose(frog)
+			var expression=stage._poses[sample[1]]
+			_check(frog.frame==expression and frog.alpha==stage._alpha_cache[expression],"wrong phone pose or mask during "+sample[1])
+			if sample[1]=="glance": _check(frog.lean*frog.direction<0.,"look-up movement must track the glance")
+		frog.idle_age+=.02
 		stage._pose(frog)
-		var key: String = "screen" if age==1. else ("glance" if age==2.45 else "lower")
-		var expression=stage._poses[key]
-		_check(frog.frame==expression and frog.alpha==stage._alpha_cache[expression],"wrong pose or mask during "+key)
-	stage._stop_idle(frog)
+		_check(frog.frame==stage._tex[0],"phone returns to standing")
+		stage._stop_idle(frog)
+	_check(spans.size()>1,"phone reading duration should vary between idles")
+	stage._rng.state=rng_state
 	for frame in [53,206,410]:
 		frog.laugh_time=frame/30.0
 		frog.flip=frame!=206
@@ -302,10 +378,7 @@ func _run() -> void:
 	_check(held[1].x == stationary_x and held[1].impact_count == 0, "drag swept other pets")
 	stage._held = null
 	stage._dragging = false
-	var fixed = _arrange([2,0],[90,179])
-	fixed[1].laugh_time = 1.0
-	_hit_wall(fixed[0],fixed[1])
-	fixed = _arrange([2,9],[90,179])
+	var fixed = _arrange([2,9],[90,179])
 	stage.sync_cast([2,9],[0])
 	fixed[1].prop = 0
 	fixed[1].use_time = 4.0
@@ -314,10 +387,7 @@ func _run() -> void:
 	_frames(21)
 	_check(fixed[0].x>fixed[1].x and fixed[0].impact_count==0 and fixed[1].impact_count==0,"sofa guest blocked throw")
 	_check(fixed[1].prop == 0 and fixed[1].use_time > 3.0, "collider evicted sofa visitor")
-	fixed = _arrange([2,9],[90,179])
-	fixed[0].motion = 0.8
-	stage.replay(7)
-	_hit_wall(fixed[0],fixed[1])
+	_animation_contacts()
 	for roaming in [false,true]:
 		var calm = _arrange([2,7],[170,250])
 		stage.configure(1440 if roaming else 864,900 if roaming else 200,"zh",true,false,0,0.2,roaming)
@@ -334,6 +404,6 @@ func _run() -> void:
 	for b in wandering: encounters += b.impact_count
 	_check(encounters > 0 and encounters < 130, "natural encounter frequency")
 	_ten_slots()
-	print("COLLISION TEST: two-way transfer, mass, thrown chain, cooldown, anchored states, focus, roaming, idle, ten pets and session reset. Idle reactions/min = ",encounters,". Failures: ",failures)
+	print("COLLISION TEST: two-way transfer, mass, thrown chain, cooldown, laughter, skits, focus, roaming, idle, ten pets and session reset. Idle reactions/min = ",encounters,". Failures: ",failures)
 	stage.free()
 	quit(1 if failures else 0)

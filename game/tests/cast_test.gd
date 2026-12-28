@@ -197,6 +197,7 @@ func _test_roaming_limit() -> void:
 func _test_traits() -> void:
 	_layout_limit(1,8)
 	_load_roster([7,2])
+	game.selected=7
 	game.d.coins=180
 	game._change_cast(7,true,1)
 	expected([7,2],"cannot add a locked trait")
@@ -207,9 +208,24 @@ func _test_traits() -> void:
 	game.model.set_job(7,2,0)
 	game.model.tick(3*game.model.duration())
 	expected([7,2,7,7,7],"exact copies use normal personality")
+	var convert=game.stage._buddies[2]
 	game._change_cast(7,true,2)
+	check(game.trait_target==2 and game.cfg.cast_traits==[1,0,0,0,0],"pick the source before changing a mixed roster")
+	game._activate("swap_cancel")
+	check(game.trait_target<0 and game.cfg.cast_traits==[1,0,0,0,0],"cancel preserves every trait")
+	game._change_cast(7,true,2)
+	game._activate("swap_from0")
+	check(game.stage._buddies[2]==convert and convert.trait_id==2,"conversion keeps the same pet in place")
 	game._change_cast(7,true,3)
-	check(game.cfg.cast_traits==[1,0,2,3,0],"replace normal personalities before other traits")
+	game._activate("swap_from0")
+	check(game.cfg.cast_traits==[1,0,2,3,0],"remove just one from the requested source")
+	game._activate("trade2")
+	game._activate("swap_from1")
+	check(game.cfg.cast_traits==[2,0,2,3,0],"switch between two special traits even when normal is present")
+	game._activate("trade1")
+	game._activate("swap_from2")
+	check(game.cfg.cast_traits==[1,0,2,3,0],"one of two matching copies switches")
+	check(game._variant_count(0)==1 and game._variant_count(1)==1 and game._variant_count(2)==1 and game._variant_count(3)==1,"four independent counts")
 	var sunny=game.stage._buddies[0]
 	game._change_cast(7,false,2)
 	check(game.stage._buddies[0]==sunny,"removing another trait keeps actor")

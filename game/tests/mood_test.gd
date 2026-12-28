@@ -139,6 +139,75 @@ func _test_single_tap_feedback():
 		b=stage._buddies[0]
 		_check(b.laugh_time<0. and b.message_time<=0.,"quiet focus stays quiet")
 
+func _test_cheerful_contagion():
+	var saved:int=stage._rng.state
+	_cast([9,9],[200.,310.],[],[0,1])
+	var source=stage._buddies[0]
+	var guest=stage._buddies[1]
+	var sample:=RandomNumberGenerator.new()
+	stage._rng.seed=185
+	var caught:=0
+	for n in 1000:
+		# Independent happy episodes of the same individual, including
+		# secondary happiness that cannot use the normal one-hop spread.
+		source.mood.set_mode("calm")
+		guest.mood.set_mode("calm")
+		guest.mood.quiet_time=0.
+		stage._update_moods(.02)
+		source.mood.set_mode("happy",18.,n%2==0)
+		sample.state=stage._rng.state
+		var expected:=sample.randf()<.5
+		stage._update_moods(.02)
+		_check((guest.mood.mode=="happy")==expected,"50 percent chance per happy episode")
+		if guest.mood.mode=="happy":
+			caught+=1
+			continue
+		# Stay close, leave, then return during the ordinary 1.6–6s window.
+		stage._update_moods(.1)
+		guest.x=620.
+		stage._update_moods(1.5)
+		guest.x=310.
+		stage._update_moods(.1)
+		_check(stage._rng.state==sample.state and guest.mood.mode=="calm","a miss gets neither a reroll nor ordinary guaranteed spread")
+	_check(caught>440 and caught<560,"seeded cheerful contagion distribution")
+	print("Cheerful contagion in seeded run: ",caught,"/1000")
+
+	# Two twins are separate sources. Force a miss from the first, then
+	# move the other into range vertically while the first is still happy.
+	_cast([9,9,0],[200.,200.,310.],[],[0,0,1])
+	stage.configure(1100,800,"zh",true,false,0,0.,true)
+	source=stage._buddies[0]
+	var twin=stage._buddies[1]
+	guest=stage._buddies[2]
+	# Entering the desktop layout assigned new home positions.
+	source.x=200.
+	twin.x=200.
+	guest.x=310.
+	source.floor_y=300.
+	twin.floor_y=650.
+	guest.floor_y=300.
+	source.mood.set_mode("happy",18.,false)
+	twin.mood.set_mode("happy",18.,false)
+	_roll(true)
+	var before:int=stage._rng.state
+	stage._update_moods(.1)
+	_check(stage._rng.state==before and guest.mood.mode=="calm","quiet focus pauses social rolls")
+	stage.configure(1100,800,"zh",false,false,0,0.,true)
+	for seed_value in 100:
+		sample.seed=seed_value
+		if sample.randf()>=.5:
+			stage._rng.seed=seed_value
+			break
+	stage._update_moods(.02)
+	_check(stage._rng.state==sample.state and guest.mood.mode=="calm","distant twin cannot trigger a second roll")
+	twin.floor_y=350.
+	_roll(true)
+	stage._update_moods(.02)
+	_check(guest.mood.mode=="happy","a second nearby happy individual can trigger a fresh roll")
+	stage._simulate(.02,.02)
+	_check(guest.joy_laugh,"a cheerful frog starts its own laugh")
+	stage._rng.state=saved
+
 func _test_hot_contacts():
 	var saved:int=stage._rng.state
 	var sample:=RandomNumberGenerator.new()
@@ -522,6 +591,7 @@ func _run():
 	_check(stage.mood_of(0)=="calm" and stage.mood_of(1)=="calm","natural expiry")
 	_test_taps()
 	_test_single_tap_feedback()
+	_test_cheerful_contagion()
 	_test_hot_contacts()
 	_test_wake()
 	_test_wake_chance()

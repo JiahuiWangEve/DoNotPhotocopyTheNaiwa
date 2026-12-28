@@ -89,6 +89,71 @@ func _check_parent_drop():
 	await _settle()
 	_check(game.show_panel and game.page==0 and game.d.source==b.id,"avatar accepted a parent")
 
+func _check_hide_label() -> void:
+	game.set_process(false)
+	var row:Rect2=game.hits.hide_ui
+	var scale:=Vector2(root.size)/Vector2(root.content_scale_size)
+	var area:=Rect2i((row.position+Vector2(46,2))*scale,(row.size-Vector2(46,4))*scale)
+	for lang in ["en","zh"]:
+		game.d.lang=lang
+		game.hover=""
+		game.queue_redraw()
+		await _settle()
+		var normal:=root.get_texture().get_image().get_region(area).get_data()
+		game.hover="hide_ui"
+		game.queue_redraw()
+		await _settle()
+		var hot:=root.get_texture().get_image().get_region(area).get_data()
+		_check(normal==hot,"hide UI text stays fixed on hover "+lang)
+	game.set_process(true)
+
+func _check_hidden_furniture() -> void:
+	var stage=game.stage
+	var mode:=str(game.cfg.space)
+	await _click("collapse")
+	_check(game.hits.is_empty() and not stage.nursery_box.has_area() and not stage.dock_block.has_area(),"hidden dock has no hit targets "+mode)
+	_check(stage._furniture==[8] and game.d.placed==[8],"fold keeps the plant "+mode)
+	game._sync_cast()
+	await _settle()
+	_check(stage._prop_boxes.size()==1 and stage._furniture==[8],"cast refresh keeps the plant "+mode)
+	if stage._prop_boxes.is_empty():
+		game._goto(6)
+		await _settle()
+		return
+	var plant:Rect2=stage._prop_rect(0)
+	var b=stage._buddies[0]
+	b.x=stage._right*(.85 if plant.get_center().x<stage._right*.5 else .15)
+	stage._pose(b)
+	stage.queue_redraw()
+	await _settle()
+	var gap:Vector2=stage.position+plant.position+plant.size*Vector2(.13,.87)
+	var pot:Vector2=stage.position+plant.position+plant.size*Vector2(.5,.8)
+	_check(not game._wants_pointer(gap),"transparent plant corner passes through "+mode)
+	_check(game._wants_pointer(pot),"visible pot accepts a click "+mode)
+	var pixel:=Vector2i(pot*Vector2(root.size)/Vector2(root.content_scale_size))
+	_check(root.get_texture().get_image().get_pixelv(pixel).a>.8,"pot rendered with dock hidden "+mode)
+	_press(pot,true)
+	_press(pot,false)
+	_check(stage._visitor_slot(b)==0,"plant click summons the pet "+mode)
+	_press(pot,true)
+	var motion:=InputEventMouseMotion.new()
+	motion.button_mask=MOUSE_BUTTON_MASK_LEFT
+	motion.position=pot+Vector2(48 if plant.get_center().x<stage._right*.5 else -48,-36 if stage._roam else 0)
+	root.push_input(motion,true)
+	_check(stage.drag_prop_active and game._wants_pointer(gap),"plant drag keeps capture "+mode)
+	_press(motion.position,false)
+	var moved:Rect2=stage._prop_rect(0)
+	_check(stage.drag_prop_index<0 and absf(moved.position.x-plant.position.x)>40. and game.cfg.furniture_positions.has("8"),"plant drag saved "+mode)
+	var mouse:=InputEventMouseButton.new()
+	mouse.button_index=MOUSE_BUTTON_RIGHT
+	mouse.position=stage.position+b.collider.get_center()
+	_check(game._wants_pointer(mouse.position),"pet remains interactive "+mode)
+	for down in [true,false]:
+		mouse.pressed=down
+		root.push_input(mouse,true)
+	await _settle()
+	_check(game.show_panel and game.hits.has("hide_ui") and stage._furniture==[8],"right click restores menu with plant "+mode)
+
 func _run() -> void:
 	game=load("res://main.tscn").instantiate()
 	game.set_meta("external_test",true)
@@ -169,33 +234,17 @@ func _run() -> void:
 	await _click("space3")
 	_check(game.cfg.space==3 and game.hits.has("behind"),"roaming still offers the desktop layer")
 	_check(not game.hits.has("icon_bounce") and not game.cfg.has("icon_bounce"),"no desktop icon toggle or preference")
+	await _check_hide_label()
 	await _click("hide_ui")
-	await _click("collapse")
-	_check(game.hits.is_empty() and not game.stage.nursery_box.has_area(),"hidden dock has no hit targets")
-	_check(game.stage._prop_boxes.is_empty() and game.d.placed==[8],"pet-only leaves furniture saved")
-	var mouse:=InputEventMouseButton.new()
-	mouse.button_index=MOUSE_BUTTON_RIGHT
-	mouse.position=game.stage.position+game.stage._buddies[0].box.get_center()
-	mouse.pressed=true
-	root.push_input(mouse,true)
-	mouse.pressed=false
-	root.push_input(mouse,true)
-	await _settle()
-	_check(game.show_panel and game.hits.has("hide_ui") and game.stage._prop_boxes.size()==1,"right click recovers the menu and furniture")
-	game._activate("hide_ui")
-	game._fold()
-	game.stage.sync_cast([5],[8])
-	var plant:Rect2=game.stage._prop_rect(0)
-	var gap:=plant.position+plant.size*Vector2(.13,.87)
-	game.stage._buddies[0].x=game.stage._right*.15
-	game.stage._pose(game.stage._buddies[0])
-	_check(not game._wants_pointer(gap),"transparent lower corner of plant passes through")
-	_check(game._wants_pointer(plant.position+plant.size*Vector2(.5,.8)),"visible pot accepts a click")
-	game._goto(6)
-	game._activate("hide_ui")
-	game._fold()
 	var stage=game.stage
 	stage.set_process(false)
+	game.cfg.cast=[9]
+	game.cfg.cast_traits=[0]
+	game._sync_cast()
+	for mode in [1,0,3]:
+		await _click("space%d"%mode)
+		await _check_hidden_furniture()
+	game._fold()
 	stage.sync_cast([],[])
 	stage.sync_cast(game.model.ACTIVE,[])
 	_check(stage._buddies.size()==14,"full family on one canvas")

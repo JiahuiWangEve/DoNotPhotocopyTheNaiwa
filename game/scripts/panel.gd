@@ -42,6 +42,7 @@ var page := 0
 var show_panel := true
 var selected := 0
 var family_pick := -1
+var trait_target := -1
 var width := 864
 var top := 510
 var panel_x := 0
@@ -187,7 +188,7 @@ func tickbox(id:String,x:float,y:float,state:bool,s:String,w:float):
 	var r:=Rect2(x,y-15,w,30)
 	surface(Rect2(x+3,y-9,34,18),GREEN if state else Color("ae9b7a"),Finish.GLASS,9)
 	keycap(Rect2(x+(21 if state else 5),y-7.5,14,14),SUN if state else WHITE,hover==id,7)
-	label(s,x+46,y,14,INK,w-47,false,hover==id)
+	label(s,x+46,y,14,INK,w-47,false,hover==id and id!="hide_ui")
 	action(id,r)
 
 func discovered() -> Array:
@@ -199,13 +200,13 @@ func discovered() -> Array:
 func page_available(i:int) -> bool:
 	return PAGES.has(i) and (i!=1 or d.focus_owned) and (i!=4 or d.album_owned)
 
-func pets_only()->bool:
+func dock_hidden()->bool:
 	return not show_panel and cfg.get("hide_ui",false)
 
 func _draw():
 	if not d or not stage: return
 	hits.clear()
-	if pets_only() or (cfg.space==3 and get("taking_shot")):return
+	if dock_hidden() or (cfg.space==3 and get("taking_shot")):return
 	if show_panel:
 		draw_set_transform(Vector2(panel_x,panel_y))
 		_frame()
@@ -218,11 +219,12 @@ func _draw():
 			6: _options()
 		draw_set_transform(Vector2.ZERO)
 	_dock()
-	if reset_pending and show_panel:
+	if (reset_pending or trait_target>=0) and show_panel:
 		# The confirmation takes over the entire panel, including dock hit targets.
 		hits.clear()
 		draw_set_transform(Vector2(panel_x,panel_y))
-		_reset_dialog()
+		if reset_pending:_reset_dialog()
+		else:_trait_dialog()
 		draw_set_transform(Vector2.ZERO)
 		return
 	if note_time>0 and not notice.is_empty():
@@ -545,14 +547,17 @@ func _family():
 		action(key,rect)
 	var got:bool=d.counts[selected]>0
 	var mystery := tx("隐藏成员","Secret") if selected in model.HIDDEN else tx("尚未发现","Undiscovered")
-	label("No.%02d   "%model.ACTIVE.find(selected)+(model.name_of(selected) if got else mystery),210,381,18,INK,188,false,true)
+	var show_traits:bool=got and (model.has_trait(selected,1) or model.has_trait(selected,2) or model.has_trait(selected,3))
+	label("No.%02d   "%model.ACTIVE.find(selected)+(model.name_of(selected) if got else mystery),210,381,18,INK,127 if show_traits else 188,false,true)
 	if got:
-		btn("family_traits",Rect2(559,368,76,26),tx("选性格","Traits"),MINT,INK,"",13)
-		var x:=553
-		for t in [3,2,1]:
-			if not model.has_trait(selected,t):continue
-			x-=63
-			_variant_button(t,Rect2(x,368,59,26),true)
+		btn("family_traits",Rect2(584,367,55,28),tx("选性格","Traits"),MINT,INK,"",13)
+		if show_traits:
+			var x:=584
+			for t in [3,2,1,0]:
+				if not model.has_trait(selected,t):continue
+				x-=61
+				var n:=_variant_count(t)
+				btn("variant%d"%t,Rect2(x,367,56,28),"%s %d"%[model.trait_name(t),n],WHITE if n else PAPER,INK if n else SOFT,"",12)
 		label(model.bio(selected),210,407,14,INK,425)
 		var count:int=active.count(selected)
 		label(tx("初见 %s    ·    互动 %d 次","Met %s    ·    Taps %d")%[d.seen[selected],d.touches[selected]],210,432,13,SOFT,427)
@@ -665,52 +670,63 @@ func _variant_count(t:int)->int:
 		if cfg.cast[index]==selected and cfg.cast_traits[index]==t:count+=1
 	return count
 
-func _variant_button(t:int,r:Rect2,compact:=false):
-	var active:=active_cast()
-	var count:=active.count(selected)
-	var full:bool=count>=d.counts[selected] or active.size()>=cfg.limit
-	var swap:bool=full and (count>_variant_count(t) or (count==0 and cfg.limit==1))
-	var blocked:=full and not swap
-	var text:String
-	if compact:
-		var prefix:="+" if not full else (tx("换·","↔") if swap else "")
-		text=prefix+model.trait_name(t)
-	elif blocked:
-		text=tx("已出场","On desk") if count else tx("桌上已满","Desk full")
-	elif swap:
-		text=tx("换为普通","Swap to normal") if t==0 else tx("换为此性格","Switch trait")
-	else:
-		text=tx("普通出场","Add normal") if t==0 else tx("出场","Add")
-	var fill:=WHITE if compact or t==0 else MINT
-	btn("variant%d"%t,r,text,PAPER if blocked else fill,SOFT if blocked else INK,"",12 if compact else 15)
+func _trait_sources(id:int,target:int)->Array[int]:
+	var choices:Array[int]=[]
+	for slot in mini(cfg.cast.size(),cfg.limit):
+		if cfg.cast[slot]!=id:continue
+		var t:int=cfg.cast_traits[slot]
+		if t!=target and t not in choices:choices.append(t)
+	choices.sort()
+	return choices
+
+func _trait_dialog():
+	box(Rect2(10,8,844,488),Color(.19,.14,.06,.44),29)
+	surface(Rect2(183,158,498,194),PAPER,Finish.SHELL,22)
+	label(tx("把哪种性格换成「%s」？","Which trait should become %s?")%model.trait_name(trait_target),200,196,19,INK,464,true,true)
+	var choices:=_trait_sources(selected,trait_target)
+	var x:=432-68*choices.size()
+	for t in choices:
+		btn("swap_from%d"%t,Rect2(x+5,227,126,40),"%s  ×%d"%[model.trait_name(t),_variant_count(t)],SUN)
+		x+=136
+	btn("swap_cancel",Rect2(381,291,102,33),tx("取消","Cancel"),WHITE)
 
 func _trait_shop():
-	well(Rect2(205,78,625,102),Color("eadbc1"),16)
-	btn("species_prev",Rect2(219,110,35,36),"",WHITE,INK,"left")
-	shadow(309,162,35.,4.)
-	art(atlas.pets[selected],Rect2(267,89,84,74))
-	label(model.name_of(selected),357,113,19,INK,168,false,true)
-	label(tx("出场  %d / %d","On desk  %d / %d")%[active_cast().count(selected),d.counts[selected]],357,144,13,SOFT,145)
-	btn("species_next",Rect2(507,110,35,36),"",WHITE,INK,"right")
-	label(tx("普通  ×%d","Normal  ×%d")%_variant_count(0),561,128,14,SOFT,118,true,true)
-	_variant_button(0,Rect2(690,109,120,38))
-	var effects:=[
+	var active:=active_cast()
+	var total:=active.count(selected)
+	var can_add:bool=active.size()<cfg.limit and total<d.counts[selected]
+	var single:bool=cfg.limit==1 and total==0
+	well(Rect2(205,78,625,88),Color("eadbc1"),16)
+	btn("species_prev",Rect2(219,104,35,36),"",WHITE,INK,"left")
+	shadow(307,153,32.,3.5)
+	art(atlas.pets[selected],Rect2(268,85,78,69))
+	label(model.name_of(selected),355,122,19,INK,176,false,true)
+	label(tx("出场 %d/%d","On desk %d/%d")%[total,d.counts[selected]],533,122,15,INK,119,true,true)
+	label(tx("桌上 %d/%d","Desk %d/%d")%[active.size(),cfg.limit],655,122,14,SOFT,101,true)
+	btn("species_next",Rect2(780,104,35,36),"",WHITE,INK,"right")
+	var effects:=["",
 		tx("更易进入快乐模式","Gets happy more easily"),
 		tx("更易进入愤怒模式","Gets angry more easily"),
 		tx("更易进入懒惰模式","Gets lazy more easily")]
-	for t in range(1,4):
-		var y:=195+(t-1)*97
-		var owned:bool=model.has_trait(selected,t)
-		if t>1:rule(213,y-14,608)
-		label(model.trait_name(t),221,y+34,18,INK,86,false,true)
-		label(effects[t-1],321,y+34,15,SOFT,244)
-		if owned:
-			var n:=_variant_count(t)
-			label(tx("出场 %d","Desk %d")%n,572,y+34,13,SOFT,72,true)
-			if n>0:btn("recall%d"%t,Rect2(650,y+16,34,36),"",PAPER,INK,"minus")
-			_variant_button(t,Rect2(697,y+16,113,36))
-		else:
-			btn("unlock_trait%d"%t,Rect2(676,y+15,134,38),tx("解锁  %d","Unlock  %d")%model.TRAIT_COST,SUN,INK,"coin")
+	for t in 4:
+		var y:=207+t*76
+		if t>0:rule(213,y-38,608)
+		label(model.trait_name(t),221,y,18,INK,88,false,true)
+		label(effects[t],318,y,15,SOFT,228)
+		if not model.has_trait(selected,t):
+			btn("unlock_trait%d"%t,Rect2(676,y-19,134,38),tx("解锁  %d","Unlock  %d")%model.TRAIT_COST,SUN,INK,"coin")
+			continue
+		var n:=_variant_count(t)
+		if single:
+			btn("variant%d"%t,Rect2(676,y-19,134,38),tx("替换出场","Swap pet"),SUN)
+			continue
+		if total>n:
+			btn("trade%d"%t,Rect2(557,y-17,82,34),tx("换入","Swap in"),MINT,INK,"",14)
+		var can_remove:bool=n>0 and cfg.cast.size()>1
+		btn("recall%d"%t,Rect2(676,y-18,36,36),"",WHITE if can_remove else PAPER,INK if can_remove else SOFT,"minus")
+		label(str(n),715,y,17,INK if n else SOFT,56,true,true)
+		btn("variant%d"%t,Rect2(774,y-18,36,36),"",SUN if can_add else PAPER,INK if can_add else SOFT,"plus")
+		if not can_remove:hits.erase("recall%d"%t)
+		if not can_add:hits.erase("variant%d"%t)
 
 func _tools():
 	for i in 2:
@@ -787,7 +803,7 @@ func _options():
 		label(txt,x+42,191,16,INK,119,true,true)
 		btn(key+"-",Rect2(x+11,174,34,34),"",WHITE,SOFT if key=="limit" and cfg.limit<=1 else INK,"minus")
 		btn(key+"+",Rect2(x+158,174,34,34),"",WHITE,SOFT if key=="limit" and cfg.limit>=model.cast_limit_for(cfg.space) else INK,"plus")
-	tickbox("hide_ui",206,244,cfg.hide_ui,tx("隐藏 UI，只留角色（右键角色展开菜单）","Pets only (right-click a pet for the menu)"),286)
+	tickbox("hide_ui",206,244,cfg.hide_ui,tx("隐藏 UI（右键角色展开菜单）","Hide UI (right-click a pet for menu)"),286)
 	tickbox("behind",508,244,cfg.behind,tx("置于桌面底层","Behind apps"),316)
 	tickbox("mute",206,278,cfg.mute,tx("静音","Mute"),286)
 	tickbox("fullscreen",508,278,cfg.fullscreen,tx("全屏时自动隐藏","Hide during fullscreen apps"),316)

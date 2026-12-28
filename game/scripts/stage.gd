@@ -32,6 +32,10 @@ const PUP_RISE := 0.16
 const CAT_LAUNCH := 0.22
 const CAT_SPIN := 1.35
 const CAT_SETTLE := 0.28
+const PHONE_RAISE := .21
+const PHONE_GLANCE := 1.15
+const PHONE_LOWER := .69
+const PHONE_FINISH := PHONE_GLANCE + PHONE_LOWER + .28
 const PUP_SPEED := 1.75
 const PUP_CLIP_CS := 323
 # 0..27, then 26..1. Play each endpoint only once, with its own GIF delay.
@@ -42,6 +46,8 @@ const WAKE_ANGER_CHANCE := .30
 const HOTHEAD_BUMP_CHANCE := .10
 const HOTHEAD_ANGER_SECONDS := 18.
 const TAP_JOY_CHANCE := .20
+const CHEERFUL_CATCH_CHANCE := .50
+const JOY_RADIUS := 184.
 var _voice_owner: Buddy
 var silent := false
 var _laugh_voice: AudioStreamPlayer
@@ -664,10 +670,11 @@ func _actor_frame(b:Buddy, moving:bool) -> Texture2D:
 					return _poses.cat_turn[mini(turn,10-turn)]
 			if b.id==1 and b.idle_age>.16 and b.idle_age<2.45: return _poses.mini_heart
 			if b.id==0:
-				if b.idle_age<.21: return _poses.lower
-				if b.idle_age<2.08: return _poses.screen
-				if b.idle_age<3.23: return _poses.glance
-				if b.idle_age<3.92: return _poses.lower
+				var glance_age:=_phone_glance_age(b)
+				if b.idle_age<PHONE_RAISE: return _poses.lower
+				if glance_age<0.: return _poses.screen
+				if glance_age<PHONE_GLANCE: return _poses.glance
+				if glance_age<PHONE_GLANCE+PHONE_LOWER: return _poses.lower
 	if b.id==0 and expressions.size()==3:
 		if b.sleep: return expressions[2]
 		if b.icon=="ha" or (b.prop==4 and b.use_time>0 and not _quiet):
@@ -1237,6 +1244,34 @@ func _bless(god:Buddy) -> bool:
 	return true
 
 
+func _share_joy(sender:Buddy) -> void:
+	var mood:=sender.mood
+	var ordinary:=mood.can_share and mood.elapsed>=1.6 and mood.elapsed<=6.
+	var neighbour:Buddy
+	var nearest:=JOY_RADIUS
+	for other in _buddies:
+		if other==sender:continue
+		var cheerful:=other.trait_id==Temper.Trait.CHEERFUL
+		if not (cheerful or ordinary) or not _can_catch(other):continue
+		var distance:=_gap(sender,other)
+		if cheerful:
+			# One independent chance per listener and happy episode. A missed
+			# roll cannot be overridden by the ordinary guaranteed spread.
+			var key:=other.get_instance_id()
+			if distance>=JOY_RADIUS or mood.cheer_attempts.has(key):continue
+			mood.cheer_attempts[key]=true
+			if _rng.randf()<CHEERFUL_CATCH_CHANCE:
+				other.mood.set_mode("happy",8.,false)
+				other.activity=0
+		elif distance<nearest:
+			nearest=distance
+			neighbour=other
+	if neighbour!=null:
+		mood.can_share=false
+		neighbour.mood.set_mode("happy",8.,false)
+		neighbour.activity=0
+
+
 func _update_moods(dt:float) -> void:
 	# Advance only once per rendered frame. Physics may divide a throw into
 	# many steps, which must not multiply a social or animation trigger.
@@ -1250,19 +1285,7 @@ func _update_moods(dt:float) -> void:
 				if _rng.randf()<.44: _bless(b)
 		if _quiet or b==_held or b in _actors or mood.mode!="happy":
 			continue
-		if mood.can_share and mood.elapsed>=1.6 and mood.elapsed<=6.:
-			var neighbour:Buddy
-			var nearest:=184.
-			for other in _buddies:
-				if b==other or not _can_catch(other): continue
-				var dist:=_gap(other,b)
-				if dist<nearest:
-					nearest=dist
-					neighbour=other
-			if neighbour!=null:
-				mood.can_share=false
-				neighbour.mood.set_mode("happy",8.,false)
-				neighbour.activity=0
+		_share_joy(b)
 		if b.id in [0,5] or b.laugh_time>=0. or b.prop>=0 or b.reaction>0. or b.celebrating>0. or b.motion>0. or b.fallen>0.:
 			continue
 		# A pair of unequal, gravity-driven skips rather than a vertical tween.
@@ -1515,7 +1538,7 @@ func _end_scene() -> void:
 		b.angle = wrapf(b.lean - b.roll, -PI, PI)
 		b.target = _fit_x(b, b.x)
 		b.wait = _rng.randf_range(0.9, 3.2)
-		b.vx = 0
+		if b.motion<=0.:b.vx=0.
 		b.message_time = 0
 	_actors.clear()
 	_marks.clear()
@@ -1594,7 +1617,7 @@ func _process(delta: float) -> void:
 func _contact_steps(dt:float)->int:
 	# Subdivide a throw (including spin) before crossing even a small neighbour.
 	# An ordinary resting desk needs just one pass per rendered frame.
-	if _quiet or _scene==0 or _buddies.size()<2: return 1
+	if _quiet or _buddies.size()<2: return 1
 	var speed:=0.0
 	var leap_speed:=0.
 	# Don't make every one of 30 full-sized pets run tiny substeps just
@@ -1626,6 +1649,11 @@ func _cat_view(age:float) -> int:
 	return roundi(phase*8.*10.)%10
 
 
+func _phone_glance_age(b:Buddy) -> float:
+	# The sprite and movement share the moment the frog looks up.
+	return b.idle_age-(b.idle_span-PHONE_FINISH)
+
+
 func _start_idle(b:Buddy) -> bool:
 	if b.fallen>0. or b.topple: return false
 	if _quiet or _scene!=-1 or b==_held or b.mood.mode!="calm": return false
@@ -1636,7 +1664,7 @@ func _start_idle(b:Buddy) -> bool:
 		if other.idle_age>=0.: return false
 	var span:=0.
 	match b.id:
-		0: span=4.2
+		0: span=PHONE_RAISE+_rng.randf_range(2.,7.)+PHONE_FINISH
 		1: span=2.7
 		11:
 			if _poses.has("cat_turn"): span=CAT_LAUNCH+CAT_SPIN+CAT_SETTLE
@@ -1691,19 +1719,17 @@ func _simulate(dt:float, laugh_delta:float) -> void:
 			_actors.append(b)
 			_marks.append(b.x)
 		if b.id in [0,5]:_sync_joy_laugh(b)
-		if _scene==0 or b.laugh_time>=0.:b.message_time=maxf(0,b.message_time-dt)
 		if b.laugh_time>=0:
 			if not b.joy_laugh:b.laugh_time+=laugh_delta
 			if b.joy_laugh or (b.laugh_time<(PUP_DURATION if b.id==5 else LAUGH_DURATION) and b.id in [0,5]):
 				if b.joy_laugh and b.use_time>0.:
 					_tick_visit(b,dt)
-				if b!=_held and _scene!=0 and b.use_time<=0.:
-					_step_jump(b,dt,-1)
+				if b!=_held:_live(b,dt)
 				_laugh_pose(b)
 				_group_jump(b,dt)
 				continue
 			_end_laugh(b)
-		if b!=_held and _scene!=0:
+		if b!=_held:
 			if b.idle_age>=0.:
 				b.previous_x=b.x
 				b.idle_age=minf(b.idle_age+dt,b.idle_span)
@@ -1793,6 +1819,9 @@ func _begin_laugh(b: Buddy, by_tap:=false):
 	b.motion=0
 	b.vx=0
 	b.vy=0
+	b.drift_y=0.
+	b.pace_y=0.
+	b.goal_y=b.floor_y
 	b.spin=0
 	b.roll=0
 	b.angle=0
@@ -1902,6 +1931,7 @@ func _collision_response(b: Buddy, velocity: float, outward: int, speed: float, 
 	if b.inverse_mass <= 0.0:
 		return
 	b.nap_after_crawl=false
+	if lively:b.fallen=0.
 	if b.prop>=0 and b.use_time<=0: b.prop=-1
 	b.target = b.x
 	b.activity = 0
@@ -1921,7 +1951,6 @@ func _collision_response(b: Buddy, velocity: float, outward: int, speed: float, 
 		spring*=.40
 		b.vx*=.62
 	if b.id==1 and speed>32.:
-		b.fallen=0.
 		b.topple=true
 	b.vy = maxf(b.vy, spring * clampf(b.inverse_mass, 0.78, 1.25))
 	b.spin = outward * (3.4 if b.id in [2, 6, 16] else (1.65 if b.topple else 0.68))
@@ -2007,6 +2036,8 @@ func _alpha_contact(a:Buddy,b:Buddy,cutoff:=INF,vertical:=false)->Vector3:
 func _shift_body(b:Buddy,dx:float)->void:
 	if absf(dx)<0.00001: return
 	if b.motion>0.0 or absf(b.target-b.x)<1.0: b.target=b.x+dx
+	var actor:=_actors.find(b)
+	if actor>=0:_marks[actor]+=dx
 	b.x+=dx
 	b.center.x+=dx
 	b.box.position.x+=dx
@@ -2106,7 +2137,7 @@ func _contact_moods(a:Buddy,b:Buddy,contacts:Dictionary) -> void:
 
 func _resolve_contacts(dt:float)->void:
 	if dt<=0:return
-	if _quiet or _scene==0 or _buddies.size()<2:
+	if _quiet or _buddies.size()<2:
 		_hot_contacts.clear()
 		return
 	var contacts:={}
@@ -2119,10 +2150,10 @@ func _resolve_contacts(dt:float)->void:
 			_crossings[b]=null
 			continue
 		if b in _crossings: _finish_crossings(b)
-		var fixed:=b.laugh_time>=0.0 or b in _actors
-		if b.laugh_time>=0.0: b.previous_x=b.x
+		# Only dragging and furniture visits are exempt. An animation
+		# changes the pixel mask, never the mass of a free body.
 		var mass:=clampf(0.52+b.size.x*b.size.y/11500.0+(float(FALL_SPEED[b.id])-1.0)*0.52,0.43,1.62)
-		b.inverse_mass=0.0 if fixed else 1.0/mass
+		b.inverse_mass=1.0/mass
 		bodies.append(b)
 	bodies.sort_custom(func(a:Buddy,b:Buddy)->bool:
 		if a.previous_x!=b.previous_x: return a.previous_x<b.previous_x
@@ -2136,8 +2167,6 @@ func _resolve_contacts(dt:float)->void:
 	var max_reach:=0.
 	for body in bodies:max_reach=maxf(max_reach,body.previous_x-body.collider.position.x)
 	var moved:=0
-	var yielded_right:=0
-	var yielded_left:=0
 	# Leave room for a correction to travel down a packed row and back
 	# from the edge. Unobstructed rows still stop after the first pass.
 	for iteration in maxi(8, bodies.size()*2):
@@ -2162,15 +2191,7 @@ func _resolve_contacts(dt:float)->void:
 				var leap:bool=(a.id==16 and a.idle_age>=0.) or (b.id==16 and b.idle_age>=0.)
 				if a.idle_age>=0.: _stop_idle(a)
 				if b.idle_age>=0.: _stop_idle(b)
-				var weight_a:=a.inverse_mass
-				var weight_b:=b.inverse_mass
-				if weight_a+weight_b<=0:
-					# Keep laughing sprites anchored. A skit
-					# can still lean into them and quietly yield a few pixels.
-					if a in _actors: weight_a=1.0
-					if b in _actors: weight_b=1.0
-				var total:=weight_a+weight_b
-				if total<=0: continue
+				var total:=a.inverse_mass+b.inverse_mass
 				# Inside a cutout the nearest surface may face the other way.
 				# Try the shorter escape first. If still touching after two passes,
 				# separate in the original order so adjacent opaque runs cannot
@@ -2181,17 +2202,14 @@ func _resolve_contacts(dt:float)->void:
 						contact=back
 						a=bodies[j]
 						b=bodies[i]
-						var temp:=weight_a
-						weight_a=weight_b
-						weight_b=temp
 				if _roam and _resolve_depth(a,b,contact.x):
 					changed|=pair
 					continue
 				var closing:=a.vx-b.vx
 				if (leap or a.motion>0.70 or b.motion>0.70) and (a.y-b.y)*(a.vy-b.vy)<0:
 					closing=maxf(closing,65.0+minf(absf(a.vy-b.vy),360.0)*0.44)
-				if closing>0.01 and a.inverse_mass+b.inverse_mass>0:
-					var ready:=(a.inverse_mass>0.0 and a.impact_cooldown<=0.0) or (b.inverse_mass>0.0 and b.impact_cooldown<=0.0)
+				if closing>0.01:
+					var ready:=a.impact_cooldown<=0.0 or b.impact_cooldown<=0.0
 					var lively:=ready and closing>=11.0
 					# Capture who actually charged before rebound or mood transmission.
 					var rush_a:=lively and a.mood.mode=="angry" and a.vx>10. and a.impact_cooldown<=0.
@@ -2211,28 +2229,14 @@ func _resolve_contacts(dt:float)->void:
 							_burst(Vector2(contact.y,contact.z),MAPLE if closing<175 else MINT,4 if closing<175 else 7)
 							for n in range(start,mini(_puffs.size(),start+2)): _puffs[n].star=true
 				# Near an edge, give the movable neighbour the unused correction.
-				var room_a:=maxf(0,a.x-_fit_x(a,0)) if weight_a>0 else 0.0
-				var room_b:=maxf(0,_fit_x(b,_right)-b.x) if weight_b>0 else 0.0
-				# A landing can pin a row against the wall or between two
-				# performers. Only let unseated anchors yield if the ordinary
-				# contact pass could not free the row. Keep their zero impulse.
-				if iteration>=2 or contact.x>room_a+room_b:
-					# Once a performer has yielded, pass the correction along
-					# instead of pushing it back into the same neighbour.
-					if weight_a==0. and a.prop<0 and weight_b>0 and (yielded_right&(1<<i))==0:
-						room_a=maxf(0.,a.x-_fit_x(a,0.))
-						if iteration>=2: room_b=0.
-					if weight_b==0. and b.prop<0 and weight_a>0 and (yielded_left&(1<<j))==0:
-						room_b=maxf(0.,_fit_x(b,_right)-b.x)
-						if iteration>=2: room_a=0.
-				var left:=minf(room_a,maxf(contact.x*weight_a/total,contact.x-room_b))
+				var room_a:=maxf(0,a.x-_fit_x(a,0))
+				var room_b:=maxf(0,_fit_x(b,_right)-b.x)
+				var left:=minf(room_a,maxf(contact.x*a.inverse_mass/total,contact.x-room_b))
 				var right:=minf(room_b,contact.x-left)
 				if left>0.00001:
-					if iteration>=2 and weight_a==0.: yielded_left|=1<<i
 					_shift_body(a,-left)
 					changed|=pair
 				if right>0.00001:
-					if iteration>=2 and weight_b==0.: yielded_right|=1<<j
 					_shift_body(b,right)
 					changed|=pair
 		if changed==0: break
@@ -2318,7 +2322,7 @@ func _pursue(b:Buddy,dt:float,previous:Vector2) -> void:
 	b.nap_after_crawl=false
 	if b.impact_cooldown<=0.:
 		for other in _buddies:
-			if other==b or other==_held or other.use_time>0. or other in _actors or _passing(b,other):continue
+			if other==b or other==_held or other.use_time>0. or _passing(b,other):continue
 			var point:=other.collider.get_center()
 			var d:=point.distance_squared_to(center)
 			if d<nearest:
@@ -2349,8 +2353,6 @@ func _pursue(b:Buddy,dt:float,previous:Vector2) -> void:
 
 
 func _live(b: Buddy, dt: float) -> void:
-	if b.laugh_time >= 0.0:
-		return
 	b.previous_x = b.x
 	var old_floor:=b.floor_y
 	var previous_velocity:=Vector2(b.vx,b.pace_y)
@@ -2361,14 +2363,18 @@ func _live(b: Buddy, dt: float) -> void:
 	b.celebrating = maxf(b.celebrating - dt, 0)
 	b.next_hop = maxf(b.next_hop - dt, 0)
 	b.landing = maxf(0.0, b.landing - dt * 5.2)
-	if b.fallen>0.:
+	if b.fallen>0. and b.motion<=0.:
 		b.fallen=maxf(0.,b.fallen-dt)
 		b.target=b.x
 		b.vx=0.
 		return
 	var ai := _actors.find(b)
-	# Walkers and thrown pets integrate freely before the contact pass. Only
-	# scripted actors and furniture arrivals retain priority over a fixed mark.
+	# A laughing pet stays put voluntarily, but integrates the same impulse,
+	# gravity, wall bounce and cooldown as a walking pet when struck.
+	if b.laugh_time>=0. and b.motion<=0.:
+		b.vx=0.
+		if b.use_time<=0.:_step_jump(b,dt,-1)
+		return
 	var old_x := b.x
 	var natural: Vector2 = b.get_meta("natural_size", b.size)
 	if b.size.x < natural.x - 0.001 and b.prop < 0 and not _quiet and ai < 0:
@@ -2385,7 +2391,7 @@ func _live(b: Buddy, dt: float) -> void:
 	var chase:=_roam and b.mood.mode=="angry" and b.prop<0 and not _quiet and ai<0 and b.motion<=0.
 	if not chase and b.id not in [2,6] and b.roll!=0.:
 		b.roll=move_toward(b.roll,0.,dt*8.)
-	if ai >= 0:
+	if ai>=0 and b.motion<=0.:
 		var next := _marks[ai]
 		var t := clampf((_age - 1.0) / 4.0, 0.0, 1.0)
 		# Short, local steps. The seat-change gag never crosses another body.
@@ -2418,6 +2424,7 @@ func _live(b: Buddy, dt: float) -> void:
 			b.direction=1 if b.vx>0. else -1
 		b.vx *= exp(-dt * (2.20 if b.y <= 0.0 else 0.82))
 		b.target = b.x
+		if ai>=0:_marks[ai]=b.x
 	elif _quiet:
 		b.vx = 0.0
 		b.motion = 0.0
@@ -2823,8 +2830,10 @@ func _pose(b: Buddy) -> void:
 			sway=.025*lift*sin(age*8.)*b.direction
 		elif b.id==0:
 			# A small scrolling nod, an abrupt look up, then lower the phone.
-			var look:=smoothstep(2.02,2.17,age)*(1.-smoothstep(3.2,3.49,age))
-			sway=b.direction*(.043+.015*sin(age*9.))*(1.-look)*smoothstep(.15,.54,age)*(1.-smoothstep(3.35,3.9,age))
+			var glance_age:=_phone_glance_age(b)
+			var lower_age:=glance_age-PHONE_GLANCE
+			var look:=smoothstep(-.06,.09,glance_age)*(1.-smoothstep(-.03,.26,lower_age))
+			sway=b.direction*(.043+.015*sin(age*9.))*(1.-look)*smoothstep(.15,.54,age)*(1.-smoothstep(.12,.67,lower_age))
 			sway-=.045*b.direction*look
 			b.zoom+=.025*look
 		elif b.id==1:

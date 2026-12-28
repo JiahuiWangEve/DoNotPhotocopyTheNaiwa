@@ -1,5 +1,5 @@
 Milkyfrog   /   Please Don't Photocopy Milkyfrog
-Windows x64, version 1.8.4
+Windows x64, version 1.8.5
 
 Extract the entire archive and open Milkyfrog.exe. Keep MilkyDesk.exe beside it for click-through in empty areas, the system tray and the startup shortcut. No installation or internet connection is needed. Choose EN at the bottom of the sidebar for English.
 
@@ -19,7 +19,9 @@ Family and furniture
 
 In Family, click a portrait to see details. Click it again to add a pet, or right-click to recall one. Each copy you collect lets you place one more of that species. Both starters count. You can bring recalled pets back at any time.
 
-Open Traits from Family or Shop. Each trait costs 60 coins per species and stays unlocked. Giggly pets get happy more easily, Grumpy pets get angry and Sleepy pets get lazy. All traits share the same species count. When every copy is out, you can switch a pet's trait.
+Open Traits from Family or Shop. Each trait costs 60 coins per species and stays unlocked. Giggly pets get happy more easily, Grumpy pets get angry and Sleepy pets get lazy.
+
+Use − and + on a trait row to recall or add one pet of that type. All traits share the same species count. Choose Swap in on the trait you want to change one pet in place for free. If several traits are on the desk, choose which one to replace.
 
 In Shop, select Furniture, choose an item and click Buy & place. The plant is free. The first purchase costs 20 coins and each new type costs 20 more. Select an owned item, then left-click it again to add another for free or right-click to put one away. A ninth piece replaces the earliest of the eight on your desk.
 
@@ -33,7 +35,7 @@ In Full desktop roam, drag pets and furniture anywhere in the selected monitor's
 
 Each layout remembers its own furniture, positions and pet limit. Purchases are shared. Corner and Horizontal walk allow up to 10 pets. Full desktop roam defaults to 10 and supports up to 30. Hold Shift while clicking the limit buttons in Full desktop roam to adjust by five. Add your extra pets in Family.
 
-Turn on Pets only and fold the panel to temporarily hide the dock and furniture. Right-click a pet or double-click the tray icon to reopen the panel. Esc goes back or folds the panel. Ctrl + Alt + F9 hides or restores the entire game.
+Turn on Hide UI and fold the panel to hide the dock. You can still click and drag furniture. Right-click a pet or double-click the tray icon to reopen the panel. Esc goes back or folds the panel. Ctrl + Alt + F9 hides or restores the entire game.
 
 Behind apps keeps pets under other windows. Press Win+D to show your desktop. Double-click the tray icon to bring the panel forward temporarily. Fold it to return to the desktop.
 

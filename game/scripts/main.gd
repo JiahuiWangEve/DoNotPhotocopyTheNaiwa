@@ -290,9 +290,9 @@ func _configure():
 	var roam:bool=cfg.space==ROAM
 	stage.configure(desk_width,top+200 if roam else 200,d.lang,quiet,false,d.source,clampf(d.progress/model.duration(),0,1),roam)
 	var avatar:=avatar_rect()
-	stage.nursery_box=Rect2() if pets_only() else Rect2(avatar.position-stage.position,avatar.size)
+	stage.nursery_box=Rect2() if dock_hidden() else Rect2(avatar.position-stage.position,avatar.size)
 	stage.ui_block=Rect2(panel_x,panel_y,864,510) if show_panel and roam else Rect2()
-	stage.dock_block=dock_rect() if roam and not pets_only() else Rect2()
+	stage.dock_block=dock_rect() if roam and not dock_hidden() else Rect2()
 
 func _restore_cast(offline:int):
 	# Each slot is one individual. Repeated species IDs are intentional.
@@ -343,6 +343,32 @@ func _remove_slot(slot:int):
 	cfg.cast.remove_at(slot)
 	cfg.cast_traits.remove_at(slot)
 
+func _swap_trait(id:int,target:int,source:=-1)->bool:
+	if not model.has_trait(id,target):return false
+	var choices:=_trait_sources(id,target)
+	if choices.is_empty():return false
+	if source<0:
+		if choices.size()>1:
+			# Wait for an explicit choice. Neither the reserve list nor the
+			# ordering of the active pets should decide who loses a trait.
+			if id!=selected:return false
+			trait_target=target
+			note_time=0.
+			hits.clear()
+			queue_redraw()
+			return true
+		source=choices[0]
+	if source not in choices:return false
+	for slot in mini(cfg.limit,cfg.cast.size()):
+		if cfg.cast[slot]!=id or cfg.cast_traits[slot]!=source:continue
+		cfg.cast_traits[slot]=target
+		# Change this individual in place, preserving its pose and activity.
+		if slot<stage._buddies.size() and stage._buddies[slot].id==id:
+			stage._buddies[slot].trait_id=target
+		_sync_cast()
+		return true
+	return false
+
 func _change_cast(id:int,adding:bool,trait_id:=-1):
 	if not model.has_trait(id,maxi(0,trait_id)): return
 	var active:Array=cfg.cast.slice(0,cfg.limit)
@@ -352,15 +378,7 @@ func _change_cast(id:int,adding:bool,trait_id:=-1):
 		var exhausted:bool=active.count(id)>=d.counts[id]
 		if full or exhausted:
 			if trait_id>=0:
-				var swap:=-1
-				for slot in active.size():
-					if active[slot]==id and cfg.cast_traits[slot]!=chosen:
-						swap=slot
-						if cfg.cast_traits[slot]==0:break
-				if swap>=0:
-					cfg.cast_traits[swap]=chosen
-					_sync_cast()
-					return
+				if _swap_trait(id,chosen):return
 				if cfg.limit==1 and active[0]!=id:
 					_pin(id)
 					cfg.cast_traits[0]=chosen
@@ -383,10 +401,11 @@ func _change_cast(id:int,adding:bool,trait_id:=-1):
 	_sync_cast()
 
 func _sync_cast():
+	trait_target=-1
 	while cfg.cast.size()>model.MAX_ROAM_CAST: cfg.cast.pop_back()
 	if cfg.cast.is_empty(): cfg.cast.append(0)
 	_align_traits()
-	stage.sync_cast(cfg.cast.slice(0,cfg.limit), [] if pets_only() else d.placed, cfg.cast_traits.slice(0,cfg.limit))
+	stage.sync_cast(cfg.cast.slice(0,cfg.limit), d.placed, cfg.cast_traits.slice(0,cfg.limit))
 
 func _save_layout():
 	if not testing and not shutting_down: model.save()
@@ -448,6 +467,7 @@ func toast(s:String,t:=3.5):
 
 func _goto(i:int):
 	if not PAGES.has(i): return
+	trait_target=-1
 	if not page_available(i):
 		i=3
 		shop_tab=Shop.TOOLS
@@ -465,9 +485,9 @@ func _goto(i:int):
 	if i==4: _load_photo()
 	if i==6: startup_state=_startup_command("status")
 	_layout()
-	if cfg.hide_ui: _sync_cast()
 
 func _fold():
+	trait_target=-1
 	if reset_pending:_reset_prompt(false)
 	if tray_front:
 		tray_front=false
@@ -476,7 +496,6 @@ func _fold():
 	cfg.panel=false
 	note_time=0
 	_layout()
-	if cfg.hide_ui: _sync_cast()
 
 func _take_picture(title:String,story_id:=-1,cast_ids:=[]):
 	if not d.album_owned or taking_shot or DisplayServer.get_name()=="headless": return
@@ -582,7 +601,7 @@ func _wants_pointer(pos:Vector2)->bool:
 	if drag_window or stage._held!=null or stage.drag_prop_index>=0 or not step_hold.is_empty():
 		return true
 	if show_panel and Rect2(panel_x+4,panel_y+3,856,507).has_point(pos):return true
-	if not pets_only() and dock_rect().grow(3.).has_point(pos):return true
+	if not dock_hidden() and dock_rect().grow(3.).has_point(pos):return true
 	var local:Vector2=pos-stage.position
 	return stage._actor_at(local)!=null or stage._drop_target(local)>=0
 
@@ -606,12 +625,13 @@ func _hit(pos:Vector2)->String:
 
 func _input(e):
 	if shutting_down or not stage: return
-	if reset_pending:
+	if trait_target>=0 or reset_pending:
+		var cancel:="reset_cancel" if reset_pending else "swap_cancel"
 		if e is InputEventKey and e.pressed and not e.echo and e.keycode==KEY_ESCAPE:
-			_activate("reset_cancel")
+			_activate(cancel)
 		elif e is InputEventMouseButton and e.pressed:
-			if e.button_index==MOUSE_BUTTON_RIGHT: _activate("reset_cancel")
-			elif e.button_index==MOUSE_BUTTON_LEFT: _activate(_hit(e.position))
+			if e.button_index==MOUSE_BUTTON_RIGHT:_activate(cancel)
+			elif e.button_index==MOUSE_BUTTON_LEFT:_activate(_hit(e.position))
 		get_viewport().set_input_as_handled()
 		return
 	if e is InputEventKey and e.pressed and not e.echo:
@@ -757,6 +777,16 @@ func _reset_save():
 
 func _activate(id:String,shift:=false):
 	if id.is_empty(): return
+	if trait_target>=0:
+		if id=="swap_cancel" or id.begins_with("swap_from"):
+			var target:=trait_target
+			trait_target=-1
+			hits.clear()
+			if id!="swap_cancel":
+				_swap_trait(selected,target,int(id.right(1)))
+				_save_layout()
+			queue_redraw()
+		return
 	if reset_pending:
 		if id in ["reset_cancel","reset_confirm"]:
 			_reset_prompt(false)
@@ -831,9 +861,11 @@ func _activate(id:String,shift:=false):
 		var t:=int(id.right(1))
 		if model.has_trait(selected,t):return
 		if model.buy_trait(selected,t):
-			toast(tx("已解锁%s%s，点「出场」添加到桌面。","Unlocked %s %s. Press Add to place one.")%[model.trait_name(t),model.name_of(selected)])
+			toast(tx("已解锁%s%s","Unlocked %s %s")%[model.trait_name(t),model.name_of(selected)])
 		else:
 			toast(tx("还差 %d 枚奶币。","Need %d more coins.")%maxi(0,model.TRAIT_COST-d.coins))
+	elif id.begins_with("trade"):
+		_swap_trait(selected,int(id.right(1)))
 	elif id.begins_with("variant") or id.begins_with("recall"):
 		_change_cast(selected,id.begins_with("variant"),int(id.right(1)))
 	elif id in ["tool_focus","tool_album"]:
