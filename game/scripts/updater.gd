@@ -140,8 +140,13 @@ func _get_archive(owner_node:Node,asset:Dictionary,path:String) -> String:
 	var curl:=OS.get_environment("SystemRoot").replace("\\","/").path_join("System32/curl.exe")
 	if OS.get_name()=="Windows" and curl.is_absolute_path() and FileAccess.file_exists(curl):
 		var args:=PackedStringArray(["--disable","--silent","--fail","--globoff","--proto","=https","--proto-redir","=https","--location","--max-redirs","1","--header","Accept: application/octet-stream","--connect-timeout","45","--max-time","3600","--speed-limit","128","--speed-time","120","--max-filesize",str(asset.bytes),"--output",path,"--url",asset.url])
-		var pid:=OS.create_process(curl,args,false)
-		if pid>0:
+		# Each retry asks GitHub for a fresh CDN URL and resumes at the last
+		# byte on disk. Only the verified full archive may start the installer.
+		args.append_array(PackedStringArray(["--continue-at","-"]))
+		for attempt in 5:
+			if attempt>0:await owner_node.get_tree().create_timer(minf(5.,attempt*1.5)).timeout
+			var pid:=OS.create_process(curl,args,false)
+			if pid<=0:break
 			_download_path=path
 			while OS.is_process_running(pid):await owner_node.get_tree().create_timer(.25).timeout
 			_download_path=""
@@ -149,6 +154,8 @@ func _get_archive(owner_node:Node,asset:Dictionary,path:String) -> String:
 			if FileAccess.file_exists(path):
 				var partial:=FileAccess.open(path,FileAccess.READ)
 				if partial and partial.get_length()>=asset.bytes:return "invalid"
+				if partial and partial.get_length()>0:continue
+			break
 	var reply:Array=await _fetch(owner_node,asset.url,path)
 	if not reply.is_empty() and reply[1] in [301,302,303,307,308]:
 		var cdn:=_redirect(reply[2])
