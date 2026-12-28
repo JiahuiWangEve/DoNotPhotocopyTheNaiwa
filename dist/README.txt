@@ -1,5 +1,5 @@
 Milkyfrog   /   Please Don't Photocopy Milkyfrog
-Windows x64, version 1.8.5
+Windows x64, version 1.9.0
 
 Extract the entire archive and open Milkyfrog.exe. Keep MilkyDesk.exe beside it for click-through in empty areas, the system tray and the startup shortcut. No installation or internet connection is needed. Choose EN at the bottom of the sidebar for English.
 
@@ -11,6 +11,10 @@ Hover over the portrait ring on the right to check the time left. Click it to op
 
 Choose Try a new pair to look for a new species. Recipes lists 20 pairings across 14 species. Unlisted pairs produce a copy of either parent. Choose Clone for an exact copy.
 
+Collect all 14 species to welcome deepmilk, including on existing saves. This unique whale can join your desk and learn traits but cannot breed or be cloned. Try clicking it when happy.
+
+Choose Settings → Update game to check GitHub for a newer official release. Only this button needs internet access. The game verifies the download, saves and restarts automatically. Keep it in a writable folder.
+
 Your first three discoveries take one minute each. The next three take 10, 20 and 30 minutes. Later discoveries, repeats and clones take one hour each. Short and hour-long jobs keep separate progress when you change parents.
 
 Rush an hour-long job once for 30 coins to skip 15 minutes. With less time left, Finish now costs one coin per 30 seconds remaining, rounded up. You start with 35 coins and earn one per minute, plus 20 for a discovery or 32 for a repeat.
@@ -18,6 +22,8 @@ Rush an hour-long job once for 30 coins to skip 15 minutes. With less time left,
 Family and furniture
 
 In Family, click a portrait to see details. Click it again to add a pet, or right-click to recall one. Each copy you collect lets you place one more of that species. Both starters count. You can bring recalled pets back at any time.
+
+Some pets put on a little show when they meet. To try it yourself, drag one pet onto another away from furniture and gently let go. Try Milky Pup with Milky Poo, then add a second pup. Even a pet that gets swallowed comes back. Each new encounter earns 10 coins.
 
 Open Traits from Family or Shop. Each trait costs 60 coins per species and stays unlocked. Giggly pets get happy more easily, Grumpy pets get angry and Sleepy pets get lazy.
 
@@ -47,7 +53,7 @@ Open Shop and choose Tools to unlock Focus for 25 coins or Album for 40. Both un
 
 Focus defaults to 25 minutes of work, a 5-minute break and a 15-minute break every fourth session. Every five accumulated minutes of focus earn 2 coins and advance breeding by one minute. If breeding is paused, the extra time is saved until you resume. Choose automatic cycles or count up after focus. The clock disappears from the dock when the timer stops.
 
-Album keeps the latest 60 snapshots, including skit premieres. Take a photo anytime or replay a skit from its photo. Only the game layer is captured. Quiet focus pauses skits.
+Album keeps the latest 60 snapshots. It automatically photographs skit premieres and each kind of encounter once. Already seen an encounter before unlocking Album? It gets a photo next time. Take a photo anytime. Only skit photos have a replay button. Photos show just the game. Quiet focus pauses performances.
 
 Saves and debugging
 

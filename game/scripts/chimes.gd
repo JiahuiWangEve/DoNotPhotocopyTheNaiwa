@@ -11,6 +11,7 @@ func _ready() -> void:
 	_buffers.done = _make("done", 0.94)
 	_buffers["print"] = _make("print", 0.34)
 	_buffers.tap = _make("tap", 0.145)
+	_buffers.gold = _make("gold", 0.25)
 
 func play_cue(kind: String) -> void:
 	if not _buffers.has(kind):
@@ -20,7 +21,7 @@ func play_cue(kind: String) -> void:
 		return
 	if kind == "tap":
 		var now := Time.get_ticks_msec()
-		if now < _next_tap or (playing and stream == _buffers["print"]):
+		if now < _next_tap or (playing and stream in [_buffers["print"],_buffers.gold]):
 			return
 		_next_tap = now + 90
 	stream = _buffers[kind]
@@ -56,6 +57,12 @@ func _make(kind: String, seconds: float) -> AudioStreamWAV:
 				x = (0.115 * (low - high) + 0.036 * sin(TAU * (195.0 + 74.0 * t) * t)) * roll
 				var s := maxf(t - 0.198, 0.0)
 				x += (0.18 * sin(TAU * (216.0 - 370.0 * s) * s) + 0.105 * (low - high)) * exp(-40.0 * s) * smoothstep(0.0, 0.002, s)
+			"gold":
+				# Short, inharmonic metal impact with a muted click underneath.
+				x = 0.16 * sin(TAU * 1368.0 * t) * exp(-19.0 * t)
+				x += 0.10 * sin(TAU * 3023.0 * t) * exp(-24.0 * t)
+				x += 0.052 * sin(TAU * 4930.0 * t) * exp(-40.0 * t)
+				x += 0.17 * sin(TAU * 369.0 * t) * exp(-134.0 * t)
 			"tap":
 				# A soft rubbery pop with a smooth pitch bend.
 				var phase := TAU * (370.0 * t + 6.7 * (1.0 - exp(-52.0 * t)))

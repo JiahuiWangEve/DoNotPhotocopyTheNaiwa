@@ -1,6 +1,7 @@
 extends Node2D
 # A single lightweight canvas keeps the control panel crisp on mixed-DPI displays.
 const Icons = preload("res://scripts/icons.gd")
+const ENCOUNTER_TITLES = preload("res://scripts/social.gd").TITLES
 const INK := Color("43371f")
 const SOFT := Color("716348")
 const LINE := Color("cdb791")
@@ -26,6 +27,7 @@ var reset_pending := false
 # Read from the current user's Windows Startup folder, never from a save file.
 enum Startup { OFF=40, ON, MOVED, FAILED, CONFLICT, UNAVAILABLE }
 var startup_state:int = Startup.UNAVAILABLE
+var updater := preload("res://scripts/updater.gd").new()
 enum Finish {SHELL=1, KEY, GLASS, BED, SHADOW, LAMP}
 var digits:=SystemFont.new()
 var brand:=SystemFont.new()
@@ -191,9 +193,9 @@ func tickbox(id:String,x:float,y:float,state:bool,s:String,w:float):
 	label(s,x+46,y,14,INK,w-47,false,hover==id and id!="hide_ui")
 	action(id,r)
 
-func discovered() -> Array:
+func discovered(parents_only:=false) -> Array:
 	var ls := []
-	for i in model.ACTIVE:
+	for i in (model.BREEDABLE if parents_only else model.ACTIVE):
 		if d.counts[i]>0: ls.append(i)
 	return ls
 
@@ -416,8 +418,8 @@ func _select_parent():
 	var slot:="A" if selecting==0 else "B"
 	label(tx("选择亲本 ","Pick parent ")+slot,354,46,16,GREEN,185,true,true)
 	well(Rect2(205,78,625,314),Color("ebdcc2"),15)
-	for slot_index in model.ACTIVE.size():
-		var i:int=model.ACTIVE[slot_index]
+	for slot_index in model.BREEDABLE.size():
+		var i:int=model.BREEDABLE[slot_index]
 		var x:int=215+(slot_index%7)*87
 		var y:int=85+(slot_index/7)*152
 		var rect:=Rect2(x,y,83,146)
@@ -519,16 +521,38 @@ func _focus():
 func active_cast()->Array:
 	return cfg.cast.slice(0,cfg.limit)
 
+func _reward_card(active:Array):
+	var id:int=model.REWARD
+	var known:bool=d.counts[id]>0
+	var key:="pet%d"%id
+	var r:=Rect2(735,85,87,255)
+	var tint:=Color("ffcf75") if family_pick==id else WHITE
+	if selected==id or hover==key:
+		keycap(r,tint,hover==key,13)
+	else:
+		well(r,Color("f6dc9e") if known else Color("e3d2b2"),13)
+	ico("star",779,130,20,Color("a96818") if known else SOFT)
+	label(tx("全收集","Collection"),737,154,13,INK,83,true,true)
+	shadow(779,240,34,5.)
+	art(atlas.pets[id],Rect2(740,174,77,64),Color.WHITE if known else Color(.35,.28,.16,.4))
+	label(model.name_of(id) if known else "???",737,257,14,INK,83,true,true)
+	if not known:
+		label("%d / %d"%[discovered(true).size(),model.BREEDABLE.size()],737,293,13,SOFT,83,true,true)
+	elif id in active:
+		box(Rect2(764,283,29,17),LCD,7)
+		label("×1",764,291,11,GLOW,29,true,true)
+	action(key,r)
+
 func _family():
 	var active:=active_cast()
 	label(tx("桌上 %d/%d","Desk %d/%d")%[active.size(),cfg.limit],313,46,14,SOFT,89,true,true)
 	label(tx("点选查看 · 再点添加 · 右键收回","Select · Click again +1 · Right −1"),396,46,13,SOFT,184,true)
 	well(Rect2(205,78,625,274),Color("ebdcc2"),15)
-	for slot_index in model.ACTIVE.size():
-		var i:int=model.ACTIVE[slot_index]
-		var x:int=215+(slot_index%7)*87
+	for slot_index in model.BREEDABLE.size():
+		var i:int=model.BREEDABLE[slot_index]
+		var x:int=212+(slot_index%7)*74
 		var y:int=84+(slot_index/7)*132
-		var rect:=Rect2(x,y,83,125)
+		var rect:=Rect2(x,y,70,125)
 		var key:="pet%d"%i
 		var known:bool=d.counts[i]>0
 		var chosen:bool=selected==i
@@ -537,16 +561,20 @@ func _family():
 			var tint:=Color("ffcf75") if family_pick==i else Color("f8e8c6")
 			keycap(rect,tint if chosen else WHITE,false,12)
 		var h:float = {1:58.,6:41.,16:29.}.get(i,75.)
-		shadow(x+41,y+94,30,4.5)
-		art(atlas.pets[i],Rect2(x+6,y+95-h,71,h), Color.WHITE if known else Color(0.35,0.28,0.16,0.4))
-		label(model.name_of(i) if known else "???",x+2,y+109,13,INK if known else SOFT,79,true,chosen)
+		h=minf(h,62.*atlas.pets[i].get_height()/atlas.pets[i].get_width())
+		shadow(x+35,y+94,26,4.5)
+		art(atlas.pets[i],Rect2(x+4,y+95-h,62,h), Color.WHITE if known else Color(0.35,0.28,0.16,0.4))
+		label(model.name_of(i) if known else "???",x+1,y+109,13,INK if known else SOFT,68,true,chosen)
 		if n>0:
-			box(Rect2(x+50,y+4,29,17),LCD,7)
-			label("×%d"%n,x+50,y+12,11,GLOW,29,true,true)
+			box(Rect2(x+37,y+4,29,17),LCD,7)
+			label("×%d"%n,x+37,y+12,11,GLOW,29,true,true)
 		if i in model.HIDDEN: ico("star",x+13,y+15,13,Color("aa7023"))
 		action(key,rect)
+	_reward_card(active)
 	var got:bool=d.counts[selected]>0
+	var reward:bool=selected==model.REWARD
 	var mystery := tx("隐藏成员","Secret") if selected in model.HIDDEN else tx("尚未发现","Undiscovered")
+	if reward:mystery=model.hint(selected)
 	var show_traits:bool=got and (model.has_trait(selected,1) or model.has_trait(selected,2) or model.has_trait(selected,3))
 	label("No.%02d   "%model.ACTIVE.find(selected)+(model.name_of(selected) if got else mystery),210,381,18,INK,127 if show_traits else 188,false,true)
 	if got:
@@ -561,7 +589,8 @@ func _family():
 		label(model.bio(selected),210,407,14,INK,425)
 		var count:int=active.count(selected)
 		label(tx("初见 %s    ·    互动 %d 次","Met %s    ·    Taps %d")%[d.seen[selected],d.touches[selected]],210,432,13,SOFT,427)
-		label(tx("繁育配方   ","Parents   ")+model.hint(selected),210,456,13,GREEN,409)
+		var origin:String=model.hint(selected) if reward else tx("繁育配方   ","Parents   ")+model.hint(selected)
+		label(origin,210,456,13,GREEN,409)
 		if cfg.limit==1 and count==0:
 			btn("pin",Rect2(656,373,171,38),tx("替换出场","Swap pet"),SUN)
 		else:
@@ -577,8 +606,11 @@ func _family():
 				label(caption,698,383,12,INK,87,true,true)
 				label(amount,698,399,13,INK,87,true,true)
 			btn("cast_add",Rect2(789,373,38,36),"",PAPER if full or capacity<=0 else SUN,SOFT if full or capacity<=0 else INK,"plus")
-		btn("use",Rect2(656,425,80,38),tx("亲本 A","Slot A"))
-		btn("use_b",Rect2(746,425,81,38),tx("亲本 B","Slot B"))
+		if not reward:
+			btn("use",Rect2(656,425,80,38),tx("亲本 A","Slot A"))
+			btn("use_b",Rect2(746,425,81,38),tx("亲本 B","Slot B"))
+	elif reward:
+		label(tx("集齐 %d 种奶家人后自动加入。","Joins automatically once you collect all %d species.")%model.BREEDABLE.size(),210,423,16,GREEN,580)
 	else:
 		label(tx("繁育线索","Parents"),210,412,15,SOFT,245)
 		label(model.hint(selected),210,444,17,GREEN,425,false,true)
@@ -735,7 +767,7 @@ func _tools():
 		var owned:bool=d.focus_owned if focus else d.album_owned
 		var cost:int=model.FOCUS_COST if focus else model.ALBUM_COST
 		var title:=tx("番茄钟","Focus timer") if focus else tx("纪念册","Photo album")
-		var line1:=tx("自定义专注和休息时长，查看近七天记录。","Set work and break times. See your week.") if focus else tx("小剧场首演自动留影，也能随时拍照。","Capture skit premieres or take a snapshot.")
+		var line1:=tx("自定义专注和休息时长，查看近七天记录。","Set work and break times. See your week.") if focus else tx("自动记录首次互动和小剧场首演，也能随时拍照。","Capture first encounters, skits and snapshots.")
 		var line2:=tx("每专注 5 分钟，得 2 奶币，繁育推进 1 分钟。","Every 5 min earns 2 coins and 1 min off breeding.") if focus else tx("保留最近 60 张，可以复制图片、重演小剧场。","Keep 60 photos, copy images and replay skits.")
 		well(Rect2(205,y,625,148),Color("eadbc1"),18)
 		if focus:
@@ -761,30 +793,41 @@ func _tools():
 	_coin(230,449,10.)
 	label(tx("挂机每分钟得 1 枚奶币。发现新成员得 %d 枚，重复成员得 %d 枚。","Earn 1 coin per minute, %d per discovery and %d per repeat.")%[model.FRESH_COINS,model.REPEAT_COINS],253,449,14,SOFT,565)
 
+func _album_story()->int:
+	if cfg.album.is_empty():return -1
+	var item:Dictionary=cfg.album[album_index]
+	if item.has("encounter"):return -1
+	var story_id:=int(item.get("story",-1))
+	return story_id if story_id>=0 and story_id<stage.ACTS.size() else -1
+
 func _album():
 	btn("shoot",Rect2(416,27,144,35),tx("桌面快照","Snapshot"),SUN,INK,"camera")
 	well(Rect2(205,78,625,231),Color("ebdcc2"),14)
 	var n:int = cfg.album.size()
+	var story_id:=_album_story()
 	if n:
 		art(album_texture,Rect2(221,91,596,164))
 		var e:Dictionary = cfg.album[album_index]
 		var t:String=e.title
-		if int(e.get("story",-1)) in range(stage.ACTS.size()): t=local(stage.ACTS[int(e.story)])
+		var kind:String=e.get("encounter","")
+		if kind in ENCOUNTER_TITLES:t=local(ENCOUNTER_TITLES[kind])
+		elif story_id>=0:t=local(stage.ACTS[story_id])
 		label(t,219,264,16,INK,596,true,true)
 		label(e.date,219,287,13,SOFT,596,true)
 	else:
 		art(atlas.pets[0],Rect2(421,98,196,121))
 		label(tx("把奶蛙的摸鱼现场拍下来","Catch a moment at the office"),211,249,18,INK,614,true,true)
-		label(tx("小剧场也会自动收录在这里。","Skits are saved here too."),211,277,14,SOFT,614,true)
+		label(tx("特殊互动和小剧场也会自动留影。","Encounters and skits are saved here too."),211,277,14,SOFT,614,true)
 	btn("prev",Rect2(205,324,48,37),"",WHITE,INK,"left")
 	label("%d / %d"%[album_index+1 if n else 0,n],257,342,15,INK,90,true,true)
 	btn("next",Rect2(350,324,48,37),"",WHITE,INK,"right")
-	btn("copy",Rect2(413,324,150,37),tx("复制图片","Copy PNG"),MINT,INK,"copy")
-	btn("folder",Rect2(576,324,127,37),tx("相册目录","Folder"),WHITE,INK,"folder")
-	btn("replay",Rect2(713,324,121,37),tx("重演","Replay"),WHITE,INK,"refresh")
+	var extra:=0 if story_id>=0 else 65
+	btn("copy",Rect2(413,324,150+extra,37),tx("复制图片","Copy PNG"),MINT,INK,"copy")
+	btn("folder",Rect2(576+extra,324,127+extra,37),tx("相册目录","Folder"),WHITE,INK,"folder")
+	if story_id>=0:btn("replay",Rect2(713,324,121,37),tx("重演","Replay"),WHITE,INK,"refresh")
 	rule(207,381,619)
 	label(tx("桌角小剧场","Desk theatre"),222,406,17,INK,288,false,true)
-	label(tx("每场小剧场首演时自动拍照，相册保留最近 60 张。","Premieres are saved automatically. Keep up to 60 photos."),223,442,13,SOFT,428)
+	label(tx("自动留存首次互动和小剧场首演，保留最近 60 张。","Keep 60 photos, including first encounters and premieres."),223,442,13,SOFT,428)
 	btn("story",Rect2(663,404,153,46),tx("来演一场","Play a skit"),SUN,INK,"play")
 
 func _options():
@@ -826,6 +869,8 @@ func _options():
 		var rate: int = model.DEBUG_RATES[i]
 		var r:=Rect2(475+75*i,383,69,30)
 		btn("boost%d"%i,r,"%d×"%rate,SUN if model.debug_enabled and model.debug_rate==rate else WHITE)
+	btn("update",Rect2(205,437,138,42),updater.label_text(d.lang=="en"),MINT,INK,"",15)
+	label("v"+str(ProjectSettings.get_setting("application/config/version"))+"  ·  "+tx("更新后重启","Restarts game"),349,458,13,SOFT,158,true)
 	btn("hidetray",Rect2(515,437,152,42),tx("藏入托盘","Hide in tray"),WHITE,INK,"hide")
 	btn("exit",Rect2(680,437,154,42),tx("保存并退出","Save & quit"),Color("ffdbb0"),RED,"exit")
 
@@ -836,7 +881,7 @@ func _reset_dialog():
 	label(tx("此操作无法撤销。重置后将从奶蛙和奶鸡重新开始。","This cannot be undone. Start over with Milkyfrog and Milky Rooster."),166,174,15,RED,532,true,true)
 	rule(175,198,514)
 	label(tx("将清空全部进度，包括图鉴、配方、奶币、家具、已购功能、","All progress will be erased, including pets, recipes, coins, furniture,"),165,224,15,INK,534,true)
-	label(tx("番茄钟记录、剧场记录和纪念册里的照片文件。","tools, focus history, skit history and album photo files."),165,249,15,INK,534,true)
+	label(tx("番茄钟记录、互动和剧场记录、纪念册里的照片文件。","tools, focus history, encounters, skits and album photos."),165,249,15,INK,534,true)
 	label(tx("保留偏好和调试倍率，繁育将暂停。","Preferences and debug speed stay. Breeding will pause."),165,290,14,GREEN,534,true)
 	btn("reset_cancel",Rect2(231,331,189,45),tx("取消","Cancel"),WHITE)
 	btn("reset_confirm",Rect2(444,331,189,45),tx("确认清空","Erase all progress"),Color("ffb28c"),RED)

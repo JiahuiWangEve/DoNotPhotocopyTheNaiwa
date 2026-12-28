@@ -3,7 +3,7 @@
 // collision mask stay identical. The deity already squints.
 vec3 focus_face(vec3 skin,vec2 pos,vec2 blink) {
 	int id=int(blink.x);
-	if (id==5) pos*=0.2;
+	if (id==5 || id==18) pos*=0.2;
 	if (pos.y>140.) return skin;
 	vec4 eye;
 	vec3 tone=vec3(.91,.79,.405);
@@ -53,6 +53,9 @@ vec3 focus_face(vec3 skin,vec2 pos,vec2 blink) {
 	} else if(id==16) {
 		eye=pos.x<74.?vec4(18.,57.,17.,21.):vec4(110.,81.,29.,28.);
 		tone=vec3(.821,.664,.418);
+	} else if(id==18) {
+		eye=pos.x<32.?vec4(16.,53.,9.6,14.):vec4(57.,55.,16.,15.);
+		tone=vec3(.99,.84,.46);
 	} else return skin;
 	vec2 local=pos-eye.xy;
 	if (id==1) {

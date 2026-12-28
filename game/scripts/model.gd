@@ -23,7 +23,8 @@ const FROGS := [
 	["奶神", "Milk Deity", "无需工牌，靠发光通过门禁。", "Its glow doubles as a security badge."],
 	["奶天使", "Milk Angel", "翅膀的主要用途是给复印机散热。", "Uses its wings to cool the copier."],
 	["奶跳蛙", "Hopper", "从不走路。地板对它意见很大。", "Refuses to walk. The floor has lodged a complaint."],
-	["金奶屎", "Golden Poo", "财务部拒绝把它列为固定资产。", "The accountants refuse to list it as an asset."]
+	["金奶屎", "Golden Poo", "财务部拒绝把它列为固定资产。", "The accountants refuse to list it as an asset."],
+	["deepmilk", "deepmilk", "潜水很久了，等大家到齐才冒泡。", "Lurked in the deep until everyone else showed up."]
 ]
 
 const PROPS := [
@@ -39,7 +40,9 @@ const TRAIT_COST := 60
 const HIDDEN := [14, 15, 17]
 # Stable atlas IDs keep 1.x saves and animation lookups compatible.
 # Only ACTIVE participates in play. Its order gives the display numbers.
-const ACTIVE := [0,9,15,2,1,7,6,16,5,14,3,13,17,11]
+const BREEDABLE := [0,9,15,2,1,7,6,16,5,14,3,13,17,11]
+const REWARD := 18
+const ACTIVE := [0,9,15,2,1,7,6,16,5,14,3,13,17,11,REWARD]
 const MAX_CAST := 10
 const MAX_ROAM_CAST := 30
 const DEFAULT_ROAM_LIMIT := 10
@@ -54,6 +57,7 @@ const REGULAR_SECONDS := 60.0 * 60.0
 const DISCOVERY_SECONDS := [60., 60., 60., 600., 1200., 1800.]
 const FRESH_COINS := 20
 const REPEAT_COINS := 32
+const ENCOUNTER_COINS := 10
 const RUSH_SECONDS := 900.
 const RUSH_SECONDS_PER_COIN := 30.
 const FOCUS_INTERVAL := 300.
@@ -92,6 +96,7 @@ var _by_pair := {}
 var _routes := {}
 var migrated := false
 var refunded := 0
+var reward_pending := false
 
 var data: Dictionary
 # These controls are session-only. Save copier work in ordinary machine seconds.
@@ -113,7 +118,7 @@ func _init() -> void:
 func _new_save() -> Dictionary:
 	var d := {
 		"version": SAVE_VERSION, "saved_at": 0.0, "lang": "zh", "coins": 35, "total": 0,
-		"counts": [], "seen": [], "touches": [], "recipes": [], "last_id": 0,
+		"counts": [], "seen": [], "touches": [], "recipes": [], "last_id": 0, "encounters": {},
 		"source": 0, "partner": 9, "mode": 1, "tried": {}, "progress": 0.0, "auto_print": true,
 		"other_progress": 0.0, "rush_used": false, "focus_credit": 0.0, "banked_seconds": 0.0,
 		"focus_owned": false, "album_owned": false, "owned": [8], "placed": [8], "traits": {},
@@ -164,7 +169,7 @@ func recipe(a:int,b:int) -> Array:
 	return _by_pair.get(pair_key(a,b),[])
 
 func suggest(a:int,b:int) -> int:
-	if a not in ACTIVE or b not in ACTIVE:return -1
+	if a not in BREEDABLE or b not in BREEDABLE:return -1
 	var match_pair:=recipe(a,b)
 	if not match_pair.is_empty(): return match_pair[2]
 	return a if a==b else -1
@@ -180,10 +185,10 @@ func pair_caption(a:int,b:int) -> String:
 	return _pick(["随亲本之一，各有一半机会。","An even chance of either parent."])
 
 func can_pair(a:int,b:int) -> bool:
-	return a in ACTIVE and b in ACTIVE and data.counts[a]>0 and data.counts[b]>0
+	return a in BREEDABLE and b in BREEDABLE and data.counts[a]>0 and data.counts[b]>0
 
 func route_for(id:int)->Array:
-	if id not in ACTIVE or id in STARTERS:return []
+	if id not in BREEDABLE or id in STARTERS:return []
 	var saved:Array=data.recipes[id]
 	if saved.size()==2 and suggest(saved[0],saved[1])==id:return saved
 	var routes:Array=_routes.get(id,[])
@@ -192,6 +197,7 @@ func route_for(id:int)->Array:
 	return [routes[0][0],routes[0][1]] if not routes.is_empty() else []
 
 func hint(id:int) -> String:
+	if id==REWARD:return _pick(["全收集奖励","Collection reward"])
 	var path:=route_for(id)
 	if path.is_empty():return _pick(["初始成员","Starter"])
 	return "%s  ×  %s"%[name_of(path[0]),name_of(path[1])]
@@ -256,9 +262,17 @@ func unlock(key: String) -> bool:
 	data[flag] = true
 	return true
 
+func discover_encounter(kind:String) -> bool:
+	# Presence means the reward was paid. The flag becomes true only once
+	# the first photo is on disk, possibly long after this discovery.
+	if kind.is_empty() or data.encounters.has(kind):return false
+	data.encounters[kind]=false
+	data.coins+=ENCOUNTER_COINS
+	return true
+
 func _discovery_duration() -> float:
 	var known:=0
-	for id in ACTIVE:
+	for id in BREEDABLE:
 		if data.counts[id]>0:known+=1
 	var step:=maxi(0,known-STARTERS.size())
 	return DISCOVERY_SECONDS[step] if step<DISCOVERY_SECONDS.size() else REGULAR_SECONDS
@@ -316,8 +330,25 @@ func _copy(offline: bool, when: float) -> void:
 	data.last_id = id
 	data.total += 1
 	data.coins += FRESH_COINS if fresh else REPEAT_COINS
+	if fresh: _sync_reward(when)
 	if not offline:
 		printed.emit(id, fresh)
+
+func _sync_reward(when:float) -> void:
+	# The whale is a unique gift. Do not mint coins, change the last result,
+	# spend a job or emit a second print signal when the collection fills.
+	for id in BREEDABLE:
+		if data.counts[id]<=0:
+			data.counts[REWARD]=0
+			data.seen[REWARD]=""
+			data.touches[REWARD]=0
+			return
+	if data.counts[REWARD]==0:
+		reward_pending=true
+		data.seen[REWARD]=_day(when)
+	elif data.seen[REWARD].is_empty():
+		data.seen[REWARD]=_day(when)
+	data.counts[REWARD]=1
 
 func _day(timestamp: float) -> String:
 	return Time.get_date_string_from_unix_time(floori(timestamp) + _tz_seconds)
@@ -601,6 +632,8 @@ func _restore(saved: Dictionary) -> void:
 	for id in STARTERS:
 		data.counts[id]=maxi(1,data.counts[id])
 		if data.seen[id].is_empty():data.seen[id]=Time.get_date_string_from_system()
+	# Restore the unique gift before validating purchased traits and cast slots.
+	_sync_reward(Time.get_unix_time_from_system())
 	var old_version:=int(saved.get("version",1))
 	# Only pre-shop saves are eligible for a copier upgrade refund.
 	migrated=old_version<4
@@ -617,12 +650,15 @@ func _restore(saved: Dictionary) -> void:
 		data.album_owned = false
 	for key in data.tried.keys():
 		if not _by_pair.has(key):data.tried.erase(key)
+	for kind in data.encounters.keys():
+		if not kind is String or kind.is_empty() or not data.encounters[kind] is bool:
+			data.encounters.erase(kind)
 	_restore_space(data.ui)
 	_restore_traits(old_version)
 	if data.ui.has("stories"):
 		data.ui.stories = _ids(data.ui.stories,range(20),20) if data.ui.stories is Array else []
-	if data.last_id not in ACTIVE: data.last_id=0
-	if data.source not in ACTIVE or data.counts[data.source]==0:
+	if data.last_id not in BREEDABLE: data.last_id=0
+	if data.source not in BREEDABLE or data.counts[data.source]==0:
 		data.source=0
 	if old_version<2:
 		# Version 1 used [source, operation], not [parent, parent].
@@ -666,6 +702,7 @@ func _restore(saved: Dictionary) -> void:
 func setup(path: String = "user://milkyfrog.json") -> int:
 	migrated = false
 	refunded = 0
+	reward_pending = false
 	debug_enabled = false
 	debug_rate = 120
 	_path = path
@@ -687,7 +724,7 @@ func setup(path: String = "user://milkyfrog.json") -> int:
 	var before: int = data.total
 	# A closed app can finish the current session, but cannot start new ones.
 	_advance(elapsed, true, now)
-	if int(saved.get("version",1))<SAVE_VERSION or data.total != before or _backup_used:
+	if reward_pending or int(saved.get("version",1))<SAVE_VERSION or data.total != before or _backup_used:
 		save()
 	return data.total - before
 
@@ -738,6 +775,7 @@ func reset_progress() -> ResetResult:
 		return ResetResult.WRITE_FAILED
 	migrated=false
 	refunded=0
+	reward_pending=false
 	if path.is_empty(): return ResetResult.DONE
 	var failed:=false
 	for suffix in [".bak",".new"]:

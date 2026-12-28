@@ -32,8 +32,8 @@ func _run() -> void:
 	stage.set_process(false)
 	var atlas = load("res://scripts/atlas.gd").new()
 	atlas.setup()
-	assert(atlas.pets.size() == 18)
-	for id in 18:
+	assert(atlas.pets.size() == 19)
+	for id in atlas.pets.size():
 		print("Actor ", id, " dimensions ", atlas.pets[id].get_size())
 	stage.setup(atlas.pets, atlas.props, atlas.printer, ThemeDB.fallback_font)
 	stage.story.connect(func(title,cast_ids): stories.append([title,cast_ids]))
@@ -64,13 +64,19 @@ func _run() -> void:
 	assert(selected == 0)
 	_sim(53)
 	print("Touch, drag to nursery avatar and transformed coordinates OK")
-	for id in 18:
+	for id in atlas.pets.size():
 		stage.sync_cast([id],[id % 12])
 		stage.celebrate(id)
 		_sim(34)
 		var b = stage._buddies[0]
 		_button(b.center,true)
 		_button(b.center,false)
+		if id==18:
+			assert(b.message=="服务器繁忙" and b.message_time>0.)
+			stage.set_mood(0,"happy")
+			_button(b.center,true)
+			_button(b.center,false)
+			assert(b.message=="我会稳稳地接住你~")
 		_sim(10)
 		await process_frame
 		stage._visit_prop(0)
@@ -78,7 +84,7 @@ func _run() -> void:
 		await process_frame
 		_sim(90)
 		assert(not b.box.has_area() == false)
-	print("18 tap responses and 12 prop interactions OK")
+	print("19 tap responses and 12 prop interactions OK")
 	stage.sync_cast([0,2,7,17,5,12,10,9],[0,2,6,7])
 	for k in 20:
 		stage.replay(k)

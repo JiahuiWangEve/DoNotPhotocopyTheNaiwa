@@ -70,6 +70,16 @@ func _test_taps():
 				_check(pet.message_time>1.4 and pet.message==stage.VOICES[id][0],"always speaks %d"%id)
 		_tick(4)
 		_check(pet.y>10.,"visible tap jump %d"%id)
+		if id==18:
+			_roll(true)
+			_tap(0)
+			_check(pet.message=="服务器繁忙" and pet.mood.mode=="happy","deepmilk first click precedes mood change")
+			_tap(0)
+			_check(pet.message=="我会稳稳地接住你~","deepmilk happy quote")
+			pet.mood.set_mode("calm")
+			_roll(false)
+			_tap(0)
+			_check(pet.message=="服务器繁忙","deepmilk calm again")
 	_cast([9],[270.])
 	var b=stage._buddies[0]
 	var sample:=RandomNumberGenerator.new()

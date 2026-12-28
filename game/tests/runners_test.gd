@@ -16,7 +16,7 @@ func _run():
 	var bank:=Atlas.new()
 	bank.setup()
 	var zone:=SubViewport.new()
-	zone.size=Vector2i(7*194,420)
+	zone.size=Vector2i(8*194,420)
 	zone.render_target_update_mode=SubViewport.UPDATE_ALWAYS
 	root.add_child(zone)
 	var bg:=ColorRect.new()
@@ -36,7 +36,7 @@ func _run():
 		s.sync_cast([id],[2])
 		var b=s._buddies[0]
 		var center:Vector2=s._prop_boxes[0].get_center()
-		s.position=Vector2(97+194*(slot%7)-center.x,4+207*(slot/7))
+		s.position=Vector2(97+194*(slot%8)-center.x,4+207*(slot/8))
 		s._walk_to_prop(b,0)
 		b.direction=-1 if slot%2 else 1
 		b.x=b.target-.3*b.direction

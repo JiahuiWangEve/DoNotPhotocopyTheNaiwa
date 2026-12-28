@@ -194,7 +194,7 @@ func _check_runners() -> void:
 			b.roll=1.
 			stage._simulate(1./60.,1./60.)
 			_check(b.use_time>0. and b.direction==1 and b.lean>0. and b.lean<.2,"runner direction %d"%id)
-			_check(b.flip==(id in [0,3,6,7,13,16,17]),"runner sprite faces right %d"%id)
+			_check(b.flip==(id in [0,3,6,7,13,16,17,18]),"runner sprite faces right %d"%id)
 			if id==1: _check(b.frame==stage._poses.mini_air,"running mini uses the upright foot pose")
 
 func _check_copies() -> void:

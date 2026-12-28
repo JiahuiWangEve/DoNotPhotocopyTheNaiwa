@@ -247,7 +247,7 @@ func _run() -> void:
 	game._fold()
 	stage.sync_cast([],[])
 	stage.sync_cast(game.model.ACTIVE,[])
-	_check(stage._buddies.size()==14,"full family on one canvas")
+	_check(stage._buddies.size()==game.model.ACTIVE.size(),"full family on one canvas")
 	for pet in stage._buddies:
 		for angle in [0.,.86,2.1]:
 			pet.roll=angle

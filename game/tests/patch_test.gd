@@ -149,8 +149,8 @@ func _go():
 	_test(in_front.get_region(legs).get_data()!=inside.get_region(legs).get_data(),"box masked unrelated actor")
 	box_sample.blit_rect(in_front,Rect2i(0,0,1050,200),Vector2i(0,200))
 	_save(box_sample,"box-check")
-	var workers:=Image.create(1128,468,false,Image.FORMAT_RGBA8)
-	for id in 18:
+	var workers:=Image.create(1128,624,false,Image.FORMAT_RGBA8)
+	for id in s._tex.size():
 		s.sync_cast([],[])
 		s.sync_cast([id],[7])
 		var worker=s._buddies[0]

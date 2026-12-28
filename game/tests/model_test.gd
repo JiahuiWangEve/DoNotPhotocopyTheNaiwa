@@ -27,18 +27,18 @@ func _init() -> void:
 	var reachable:=[0,9]
 	for row in m.PAIRS:
 		var key:=m.pair_key(row[0],row[1])
-		check(row[0] in m.ACTIVE and row[1] in m.ACTIVE and row[2] in m.ACTIVE,"retained species only")
+		check(row[0] in m.BREEDABLE and row[1] in m.BREEDABLE and row[2] in m.BREEDABLE,"retained breedable species only")
 		check(row[2]!=row[0] and row[2]!=row[1],"special recipes yield a distinct child")
 		check(not seen.has(key),"unique recipe "+key)
 		seen[key]=true
 		check(row[2]==m.suggest(row[1],row[0]),"both orders produce registered result")
-	for pass_no in m.ACTIVE.size():
+	for pass_no in m.BREEDABLE.size():
 		for row in m.PAIRS:
 			if row[0] in reachable and row[1] in reachable and row[2] not in reachable:reachable.append(row[2])
-	check(reachable.size()==14 and m.ACTIVE.size()==14,"all species are reachable from the two starters")
+	check(reachable.size()==14 and m.BREEDABLE.size()==14 and m.ACTIVE.size()==15,"14 breedable species and one collection reward")
 	var combinations:=0
-	for i in m.ACTIVE:
-		for j in m.ACTIVE:
+	for i in m.BREEDABLE:
+		for j in m.BREEDABLE:
 			if j<i:continue
 			combinations+=1
 			check(m.suggest(i,j)==m.suggest(j,i),"symmetric pair "+str(i)+"/"+str(j))
@@ -64,9 +64,11 @@ func _init() -> void:
 	_test_pairs()
 	_test_pacing()
 	_test_collection_paths()
+	_test_deepmilk()
 	_test_rush()
 	_test_focus_credit()
 	_test_unlock()
+	_test_encounters()
 	_test_furniture()
 	_test_furniture_layouts()
 	_test_spaces()
@@ -126,7 +128,7 @@ func _test_pairs():
 	var before:int=d.counts[5]+d.counts[9]
 	m.tick(m.duration()*10.)
 	check(d.counts[5]+d.counts[9]==before+10,"unregistered pair only inherits")
-	for i in m.ACTIVE:
+	for i in m.BREEDABLE:
 		d.counts[i]=maxi(1,d.counts[i])
 		m.set_job(i,d.partner,0)
 		m.tick(m.duration())
@@ -145,7 +147,7 @@ func _test_pairs():
 	var legacy:=Model.new()
 	legacy._restore({"version":2,"counts":[1,2,1,1,2,2,2,1,3,5,1,1,1,3,1,6,1,1],"source":4,"partner":8,"last_id":10,"tried":{"0/9":true,"8/10":true,"7/7":true,"5/7":true}})
 	check(legacy.data.source==0 and legacy.data.partner==9 and legacy.data.last_id==0,"retired parent fallback")
-	check(legacy.data.tried=={"0/9":true,"7/7":true} and legacy.ACTIVE.all(func(id):return legacy.data.counts[id]>0),"only active recipes, 14 pets")
+	check(legacy.data.tried=={"0/9":true,"7/7":true} and legacy.ACTIVE.all(func(id):return legacy.data.counts[id]>0),"only active recipes, 14 pets plus reward")
 	for id in [4,8,10,12]:
 		check(legacy.data.counts[id]==0 and not legacy.set_pair(id,9) and legacy.suggest(id,id)==-1,"retired pet %d"%id)
 
@@ -194,7 +196,7 @@ func _test_collection_paths() -> void:
 			m.start_focus()
 		var charges:=0
 		var minutes:=0
-		var collected:=m.ACTIVE.size()-m.STARTERS.size()
+		var collected:=m.BREEDABLE.size()-m.STARTERS.size()
 		while d.total<collected and minutes<500:
 			var previous:int=d.total
 			if use_rush and m.rush_price()>0:
@@ -212,6 +214,66 @@ func _test_collection_paths() -> void:
 			store_time+=1
 		check([minutes,wallet,store_time]==[[423,698,2134],[333,428,2218],[365,731,1705],[288,448,1768]][variant],"collection and shop pacing for variant %d"%variant)
 		print("Collection focus=",use_focus,", rush=",use_rush,", minutes=",minutes,", balance=",wallet,", shop at ",store_time," min")
+
+func _test_deepmilk() -> void:
+	var m:=Model.new()
+	var d:=m.data
+	var whale:=Model.REWARD
+	var notices:=[]
+	var observe:=func(id:int,fresh:bool): notices.append([id,fresh,m.reward_pending])
+	m.printed.connect(observe)
+	for i in 11:
+		if i>0:m.next_pair()
+		m.tick(m.duration())
+	m.next_pair()
+	var last:=m.preview()
+	check(last>=0 and d.counts[last]==0 and d.counts[whale]==0 and not m.reward_pending,"one species short of the whale")
+	var offline:=Model.new()
+	offline._restore(d.duplicate(true))
+	offline._advance(offline.duration(),true,Time.get_unix_time_from_system())
+	check(offline.data.total==12 and offline.data.counts[whale]==1 and offline.reward_pending,"offline completion grants one whale")
+	m.tick(m.duration())
+	check(notices.size()==12 and notices.back()==[last,true,true] and d.last_id==last,"reward ready at final print without a second signal")
+	check(d.total==12 and d.coins==698 and d.counts[whale]==1 and d.seen[whale]==d.seen[last],"no extra job or coins")
+	check(m.name_of(whale)=="deepmilk" and m.route_for(whale).is_empty() and d.recipes[whale].is_empty(),"no recipe for the reward")
+	check(not m.set_job(whale,whale,0) and not m.set_pair(0,whale) and not m.set_pair(whale,9) and m.suggest(whale,whale)<0,"cannot copy or breed deepmilk")
+	m.reward_pending=false
+	m.tick(m.duration())
+	check(d.counts[whale]==1 and not m.reward_pending and notices.size()==13,"subsequent jobs do not award another")
+	m.printed.disconnect(observe)
+	var path:=ProjectSettings.globalize_path("res://tests/deepmilk-%d-%d.tmp"%[OS.get_process_id(),Time.get_ticks_usec()])
+	var old:=d.duplicate(true)
+	for key in ["counts","seen","touches","recipes"]:old[key].resize(whale)
+	old.auto_print=false
+	var file:=FileAccess.open(path,FileAccess.WRITE)
+	if file==null:
+		check(false,"create legacy deepmilk fixture")
+		return
+	file.store_string(JSON.stringify(old))
+	file.close()
+	check(m.setup(path)==0 and m.reward_pending and m.data.counts[whale]==1,"completed v6 collection receives a gift at load")
+	check(m.data.coins==old.coins and m.data.total==old.total and m.data.last_id==old.last_id,"legacy balances and print history unchanged")
+	m.setup(path)
+	d=m.data
+	check(not m.reward_pending and d.counts[whale]==1,"legacy gift persisted once without a manual save")
+	check(m.buy_trait(whale,1),"unlocked whale can equip a personality")
+	d.ui.cast=[whale,whale]
+	d.ui.cast_traits=[1,0]
+	d.counts[whale]=5
+	d.source=whale
+	d.partner=whale
+	var restored:=Model.new()
+	restored._restore(d.duplicate(true))
+	check(restored.data.counts[whale]==1 and restored.data.ui.cast==[whale] and restored.data.ui.cast_traits==[1],"trim duplicate whales while keeping the personality")
+	check(restored.data.source==0 and restored.data.partner==9,"invalid saved whale job repaired")
+	d.counts[last]=0
+	var incomplete:=Model.new()
+	incomplete._restore(d.duplicate(true))
+	check(incomplete.data.counts[whale]==0 and incomplete.data.ui.cast.is_empty() and not incomplete.has_trait(whale,1),"incomplete roster cannot keep an invalid reward")
+	offline.debug_enabled=true
+	check(offline.reset_progress()==Model.ResetResult.DONE and offline.data.counts[whale]==0 and not offline.reward_pending,"debug reset clears the gift and pending notice")
+	for suffix in ["",".bak",".new"]:
+		if FileAccess.file_exists(path+suffix):DirAccess.remove_absolute(path+suffix)
 
 func _test_rush() -> void:
 	var m:=Model.new()
@@ -571,6 +633,23 @@ func _test_migration() -> void:
 	for suffix in ["", ".bak", ".new"]:
 		if FileAccess.file_exists(path+suffix):DirAccess.remove_absolute(path+suffix)
 
+func _test_encounters():
+	var m:=Model.new()
+	m._restore({"version":6,"coins":35,"ui":{"stories":[1],"album":[]}})
+	check(m.data.encounters.is_empty() and m.data.ui.stories==[1],"previous version keeps its premiere history")
+	check(m.discover_encounter("snack") and m.data.coins==45,"first meeting awards ten without owning album")
+	check(not m.discover_encounter("snack") and not m.data.encounters.snack,"repeat is free and waiting for a photo")
+	check(m.unlock("album") and m.data.coins==5,"can spend first meeting reward on album")
+	check(not m.discover_encounter("snack") and m.data.coins==5,"unlocking album does not refresh rewards")
+	m.data.encounters.snack=true
+	check(m.discover_encounter("gold") and m.data.coins==15,"different event has its own reward")
+	var restored:=Model.new()
+	restored._restore(JSON.parse_string(JSON.stringify(m.data)))
+	check(restored.data.encounters=={"snack":true,"gold":false},"photographed and waiting events survive load")
+	check(not restored.discover_encounter("gold") and not restored.discover_encounter("snack") and restored.data.coins==15,"reward cannot repeat after loading")
+	restored._restore({"version":6,"encounters":{"":true,"gold":"yes","snack":false}})
+	check(restored.data.encounters=={"snack":false},"ignore malformed encounter records")
+
 func _test_reset():
 	var dir:=ProjectSettings.globalize_path("res://tests/reset-%d-%d"%[OS.get_process_id(),Time.get_ticks_usec()])
 	var album:=dir.path_join("album")
@@ -587,6 +666,7 @@ func _test_reset():
 	m.data.rounds=8
 	m.data.coins=160
 	check(m.unlock("focus") and m.unlock("album"),"reset starts with both features")
+	m.discover_encounter("snack")
 	check(m.buy_trait(15,2),"reset starts with an owned trait")
 	m.data.ui.cast_traits=[2,0]
 	m.start_focus()
@@ -610,7 +690,7 @@ func _test_reset():
 	var next:=Model.new()
 	check(next.setup(path)==0 and next.data.total==0 and next.data.coins==35,"relaunch starts clean")
 	var d:=next.data
-	check(d.counts.count(1)==2 and d.counts.count(0)==16 and d.partner==9 and d.source==0 and d.tried.is_empty(),"starter family")
+	check(d.counts.count(1)==2 and d.counts.count(0)==m.FROGS.size()-2 and d.partner==9 and d.source==0 and d.tried.is_empty(),"starter family")
 	check(d.owned==[8] and d.placed==[8] and d.ui.cast==[0,9] and d.ui.album.is_empty() and d.ui.stories.is_empty() and d.ui.furniture_positions.is_empty(),"reset desk")
 	check(d.days.is_empty() and d.rounds==0 and d.phase=="idle" and not d.auto_print,"reset clocks")
 	check(d.ui.scale==225 and d.ui.space==0 and d.ui.limit==1 and d.lang=="en" and d.focus_min==42,"preserve preferences")
@@ -618,6 +698,7 @@ func _test_reset():
 	for space in [1,3,0]:
 		check(next.switch_space(space) and d.placed==[8] and d.ui.furniture_positions.is_empty(),"clear all layouts on reset")
 	check(not d.focus_owned and not d.album_owned,"debug reset locks both features")
+	check(d.encounters.is_empty(),"debug reset clears encounters and photo flags")
 	check(d.traits.is_empty() and d.ui.cast_traits==[0,0],"debug reset clears purchases and equipped traits")
 	for leaf in made.slice(2):DirAccess.remove_absolute(album.path_join(leaf))
 	DirAccess.remove_absolute(path)

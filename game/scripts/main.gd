@@ -22,6 +22,7 @@ var testing := false
 var shutting_down := false
 var taking_shot := false
 var session_generation := 0
+var reward_notice := false
 var desk_width := 864
 var tray_pid := -1
 var tray_front := false
@@ -31,6 +32,10 @@ var screen_refresh := 0.
 const ROAM := 3
 
 func _ready():
+	if updater.install_requested():
+		shutting_down=true
+		get_tree().quit(updater.install())
+		return
 	testing = "--verify" in OS.get_cmdline_user_args()
 	if "--test-profile" in OS.get_cmdline_user_args(): profile="user://test_profile/"
 	profile_dir=ProjectSettings.globalize_path(profile).trim_suffix("/")
@@ -65,6 +70,7 @@ func _ready():
 	show_panel=cfg.panel
 	selected=d.source
 	stage=Stage.new()
+	stage.social.enabled=not testing
 	# Hit-test each sprite at the same pose that will be drawn this frame.
 	stage.process_priority=-1
 	add_child(stage)
@@ -81,12 +87,14 @@ func _ready():
 	stage.touched.connect(_touched)
 	stage.choose_source.connect(_use)
 	stage.story.connect(_story)
+	stage.encounter.connect(_encounter)
 	if not testing:
 		DirAccess.make_dir_recursive_absolute(profile_dir.path_join("album"))
 		_desktop()
 	_stats()
 	_layout()
 	_sync_cast()
+	if not testing and profile=="user://":updater.cleanup()
 	_update_pointer()
 	clock_ms=Time.get_ticks_msec()
 	if first: toast(tx("奶蛙和奶鸡正在繁育。点头像可以换亲本。","Your first pair is ready. Click either parent to swap."),7.0)
@@ -95,6 +103,8 @@ func _ready():
 		if model.refunded>0: msg+=tx(" 已退回 %d 奶币。"," Refunded %d coins.")%model.refunded
 		toast(msg,8.)
 	elif offline>0: toast(tx("欢迎回来！离线复印了 %d 份","Welcome back! %d copies while away.")%offline,7.0)
+	if "--milkyfrog-update-failed" in OS.get_cmdline_user_args():
+		toast(tx("更新未完成，已恢复原版。","Update failed. Previous version restored."),6.)
 	if testing and not has_meta("external_test"): _verify.call_deferred()
 
 func _single() -> bool:
@@ -315,6 +325,15 @@ func _restore_cast(offline:int):
 	if offline>0:
 		var last:int=d.last_id
 		_print_cast(last,d.counts[last]==1,offline)
+	_welcome_reward()
+
+func _welcome_reward()->bool:
+	# The award is already in the collection. Auto-show follows the same
+	# preference as other new arrivals, including on a returning save.
+	if not model.reward_pending:return false
+	model.reward_pending=false
+	reward_notice=true
+	return _print_cast(model.REWARD,true)
 
 func _print_cast(id:int,fresh:bool,copies:=1)->bool:
 	if not cfg.newpet: return false
@@ -420,7 +439,7 @@ func _pin(id:int):
 	_sync_cast()
 
 func _put_parent(id:int,slot:int):
-	if id<0 or id>=d.counts.size() or d.counts[id]<=0:return
+	if id not in model.BREEDABLE or d.counts[id]<=0:return
 	if slot==0:model.set_job(id,d.partner,d.mode)
 	else:model.set_job(d.source,id,1)
 	next_parent=1-slot if d.mode==1 else 0
@@ -429,6 +448,9 @@ func _put_parent(id:int,slot:int):
 	selected=id
 
 func _use(id:int):
+	if id not in model.BREEDABLE:
+		if id==model.REWARD:toast(tx("deepmilk 是全收集奖励，不能复印。","deepmilk is a unique reward and cannot be copied."))
+		return
 	var slot:=next_parent if d.mode==1 else 0
 	_put_parent(id,slot)
 	toast(tx("已放入亲本 ","Loaded parent ")+("A" if slot==0 else "B")+"  ·  "+model.name_of(id))
@@ -439,7 +461,8 @@ func _touched(id:int):
 	if id!=0 and not cfg.mute and d.phase not in ["focus","extra"]: chimes.play_cue("tap")
 
 func _printed(id:int,fresh:bool):
-	if _print_cast(id,fresh): _sync_cast()
+	var changed:=_print_cast(id,fresh)
+	if _welcome_reward() or changed: _sync_cast()
 	if d.phase!="focus" and d.phase!="extra":
 		stage.celebrate(id)
 		if not cfg.mute: chimes.play_cue("print")
@@ -459,6 +482,21 @@ func _story(title:String,cast_ids:Array):
 	if no<0 or no>=stage.ACTS.size() or no in cfg.stories: return
 	cfg.stories.append(no)
 	if not testing: _take_picture(title,no,cast_ids)
+
+func _encounter(kind:String,cast_ids:Array):
+	if shutting_down or kind not in ENCOUNTER_TITLES:return
+	var in_focus:bool=d.phase in ["focus","extra"]
+	if kind=="gold" and not cfg.mute and not in_focus:chimes.play_cue("gold")
+	var fresh:bool=model.discover_encounter(kind)
+	if fresh:
+		_save_layout()
+		queue_redraw()
+	var generation:=session_generation
+	var title:=local(ENCOUNTER_TITLES[kind])
+	if d.album_owned and not testing and not d.encounters[kind]:
+		await _take_picture(title,-1,cast_ids.duplicate(),kind)
+	if fresh and not in_focus and not shutting_down and generation==session_generation:
+		toast(title+tx("   +%d 奶币","   +%d coins")%model.ENCOUNTER_COINS,2.)
 
 func toast(s:String,t:=3.5):
 	note_time=t
@@ -497,16 +535,24 @@ func _fold():
 	note_time=0
 	_layout()
 
-func _take_picture(title:String,story_id:=-1,cast_ids:=[]):
-	if not d.album_owned or taking_shot or DisplayServer.get_name()=="headless": return
-	taking_shot=true
+func _take_picture(title:String,story_id:=-1,cast_ids:=[],encounter_id:=""):
+	if not d.album_owned or DisplayServer.get_name()=="headless":return
 	var generation:=session_generation
+	var automatic:=story_id>=0 or not encounter_id.is_empty()
+	# Separate first encounters can occur in the same frame in full roam.
+	# A busy camera should not lose an automatic shot or duplicate a reward.
+	while taking_shot:
+		if not automatic:return
+		await get_tree().process_frame
+		if generation!=session_generation or shutting_down:return
+	if not encounter_id.is_empty() and d.encounters.get(encounter_id,false):return
+	taking_shot=true
 	# Only read pixels from our transparent viewport, never the desktop.
 	note_time=0
 	queue_redraw()
 	await get_tree().process_frame
 	await RenderingServer.frame_post_draw
-	if generation!=session_generation:return
+	if generation!=session_generation or shutting_down:return
 	var snap:=get_viewport().get_texture().get_image()
 	var sx:=snap.get_width()/float(width)
 	var sy:=snap.get_height()/float(get_window().content_scale_size.y)
@@ -520,19 +566,27 @@ func _take_picture(title:String,story_id:=-1,cast_ids:=[]):
 		return
 	img=img.get_region(bounds.grow(3).intersection(Rect2i(Vector2i.ZERO,img.get_size())))
 	var stamp:=Time.get_datetime_string_from_system(false,true)
-	var file_name:=str(int(Time.get_unix_time_from_system()*1000))+".png"
-	var path:=profile_dir.path_join("album").path_join(file_name)
+	var photo_id:=int(Time.get_unix_time_from_system()*1000)
+	var folder:=profile_dir.path_join("album")
+	while FileAccess.file_exists(folder.path_join(str(photo_id)+".png")):
+		photo_id+=1
+	var file_name:=str(photo_id)+".png"
+	var path:=folder.path_join(file_name)
 	if testing:
 		print("PHOTO OK ",img.get_size())
 	elif img.save_png(path)==OK:
-		cfg.album.push_front({"file":file_name,"title":title,"date":stamp,"story":story_id,"actors":cast_ids})
+		var item:={"file":file_name,"title":title,"date":stamp,"story":story_id,"actors":cast_ids}
+		if not encounter_id.is_empty():
+			item.encounter=encounter_id
+			d.encounters[encounter_id]=true
+		cfg.album.push_front(item)
 		if cfg.album.size()>60:
 			var old:Dictionary=cfg.album.pop_back()
 			if str(old.file).get_basename().is_valid_int() and str(old.file).ends_with(".png"): _remove("album/"+str(old.file))
 		album_index=0
 		_load_photo()
 		model.save()
-		if story_id<0: toast(tx("已收进纪念册，可在里面复制图片","Saved. Copy the PNG from Album."))
+		if not automatic:toast(tx("已收进纪念册，可在里面复制图片","Saved. Copy the PNG from Album."))
 	else: toast(tx("保存失败，请检查磁盘空间","Could not save photo"))
 	taking_shot=false
 
@@ -559,6 +613,10 @@ func _process(delta):
 	refresh_time-=delta
 	save_time+=elapsed
 	note_time-=delta
+	if reward_notice and note_time<=0 and not dock_hidden() and d.phase not in ["focus","extra"] and not reset_pending and trait_target<0:
+		reward_notice=false
+		stage.celebrate(model.REWARD)
+		toast(tx("全收集达成！deepmilk 加入了家族。","Collection complete! deepmilk joined the family."),6.)
 	if refresh_time<=0:
 		refresh_time=0.25
 		_messages()
@@ -761,6 +819,7 @@ func _reset_save():
 	album_index=0
 	selected=d.source
 	next_parent=0
+	reward_notice=false
 	shop_tab=Shop.TOOLS
 	prop_selected=1
 	show_legacy=false
@@ -800,6 +859,17 @@ func _activate(id:String,shift:=false):
 	if not d.album_owned and id in ["shot","shoot","folder","copy","prev","next","story","replay"]:
 		_goto(4)
 		return
+	if id=="update":
+		var result:="unsupported"
+		if not testing and profile=="user://" and not OS.has_feature("editor"):
+			if not model.save():
+				toast(tx("存档写入失败，已取消更新。","Could not save. Update cancelled."))
+				return
+			result=await updater.click(self,tray_pid)
+		if shutting_down:return
+		if result=="restart":_finish()
+		else:toast(updater.message(result,d.lang=="en"),4.)
+		return
 	if id in ["startup","startup_update"]:
 		_startup_clicked(id=="startup_update")
 		return
@@ -823,13 +893,14 @@ func _activate(id:String,shift:=false):
 		selecting=int(id.right(1))
 	elif id.begins_with("choose"):
 		var c:=int(id.substr(6))
+		if c not in model.BREEDABLE:return
 		if d.counts[c]>0:_put_parent(c,selecting)
 		else:
 			selected=c
 			_goto(2)
 	elif id.begins_with("turn"):
 		var slot:=int(id.substr(4,1))
-		var ids:=discovered()
+		var ids:=discovered(true)
 		var old:int=d.source if slot==0 else d.partner
 		_put_parent(ids[posmod(ids.find(old)+(1 if id.ends_with("1") else -1),ids.size())],slot)
 	elif id.begins_with("route"):
@@ -961,6 +1032,7 @@ func _activate(id:String,shift:=false):
 					next_parent=0
 					_goto(0)
 			"use","use_b":
+				if selected not in model.BREEDABLE:return
 				if id=="use":
 					model.set_job(selected,d.partner,1)
 					next_parent=1
@@ -993,8 +1065,8 @@ func _activate(id:String,shift:=false):
 				if d.phase in ["focus","extra"] and cfg.quiet and not d.paused:
 					toast(tx("请先退出安静专注","Leave quiet focus first."))
 				elif id=="story": stage.play_story()
-				elif not cfg.album.is_empty() and int(cfg.album[album_index].get("story",-1)) in range(stage.ACTS.size()):
-					stage.replay(int(cfg.album[album_index].story))
+				elif _album_story()>=0:
+					stage.replay(_album_story())
 				else: toast(tx("请选择小剧场照片进行重演","Pick a skit premiere first."))
 			"exit":_finish()
 	queue_redraw()
@@ -1084,7 +1156,7 @@ func _verify():
 	d.lang="zh"
 	cfg.cast=[]
 	for i in model.MAX_ROAM_CAST:
-		var id:int=model.ACTIVE[i%model.ACTIVE.size()]
+		var id:int=model.REWARD if i==0 else model.BREEDABLE[(i-1)%model.BREEDABLE.size()]
 		cfg.cast.append(id)
 		d.counts[id]=maxi(d.counts[id],cfg.cast.count(id))
 	cfg.limits["3"]=model.MAX_ROAM_CAST

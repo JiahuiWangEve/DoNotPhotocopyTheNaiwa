@@ -110,6 +110,7 @@ func setup():
 			5: pets.append(_sprite(load("res://assets/pup-calm.png").get_image(),false))
 			17: pets.append(_sprite(sheet.get_region(CELLS[7]),true,true))
 			_: pets.append(_sprite(sheet.get_region(CELLS[i]),true))
+	pets.append(_sprite(load("res://assets/deepmilk.png").get_image(),false))
 	var glance:Image=load("res://assets/glance.png").get_image()
 	var half:=glance.get_width()/2
 	poses_by_name={
@@ -125,6 +126,11 @@ func setup():
 		"lower":_sprite(glance.get_region(Rect2i(half,0,half,glance.get_height())),false),
 		"screen":expressions[1]
 	}
+	var encounter_sheet:Image=load("res://assets/encounters.png").get_image()
+	var names:=["sniff","chomp","full","gulp","nest","lift"]
+	for i in names.size():
+		var cell:=Rect2i((i%3)*512,(i/3)*512,512,512)
+		poses_by_name[names[i]]=_sprite(encounter_sheet.get_region(cell),false)
 	# Six views around a vertical axis, from the face to the back.
 	var cat_sheet:Image=load("res://assets/cat-turn.png").get_image()
 	var turn:Array[Texture2D]=[]

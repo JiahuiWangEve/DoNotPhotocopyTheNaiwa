@@ -6,6 +6,9 @@ signal touched(id: int)
 signal furniture_moved()
 signal choose_source(id: int)
 signal story(title: String, cast_ids: Array)
+signal encounter(kind: String, cast_ids: Array)
+
+var social := preload("res://scripts/social.gd").new()
 
 const INK := Color("413236")
 const PAPER := Color("fffef4")
@@ -14,7 +17,7 @@ const MAPLE := Color("ffda9e")
 const CORAL := Color("ff8862")
 const TURQUOISE := Color("276464")
 const SHADOW := Color(0.39, 0.21, 0.13, 0.14)
-const HEIGHTS := [112, 76, 81, 93, 104, 87, 46, 75, 85, 94, 103, 78, 105, 105, 110, 97, 30, 79]
+const HEIGHTS := [112, 76, 81, 93, 104, 87, 46, 75, 85, 94, 103, 78, 105, 105, 110, 97, 30, 79, 72]
 const LAUGH_PAGES := [
 	preload("res://assets/laugh/laugh0.png"),
 	preload("res://assets/laugh/laugh1.png"),
@@ -51,17 +54,17 @@ const JOY_RADIUS := 184.
 var _voice_owner: Buddy
 var silent := false
 var _laugh_voice: AudioStreamPlayer
-const FACING := [-1, 1, 1, -1, -1, 1, -1, -1, 1, 1, 1, 1, -1, -1, 1, 1, -1, -1]
-const BOING := [230, 315, 180, 275, 200, 264, 308, 110, 185, 218, 180, 202, 195, 295, 148, 160, 360, 165]
-const HELD_ICONS := ["?", "heart", "!", "coin", "note", "?", "star", "?", "food", "!", "coin", "?", "bubbles", "heart", "star", "star", "!", "coin"]
-const FALL_SPEED := [1.0, 0.81, 1.06, 0.92, 0.82, 1.0, 0.85, 1.24, 1.05, 0.90, 1.34, 0.96, 0.59, 0.89, 0.36, 0.40, 0.89, 1.50]
+const FACING := [-1, 1, 1, -1, -1, 1, -1, -1, 1, 1, 1, 1, -1, -1, 1, 1, -1, -1, -1]
+const BOING := [230, 315, 180, 275, 200, 264, 308, 110, 185, 218, 180, 202, 195, 295, 148, 160, 360, 165, 225]
+const HELD_ICONS := ["?", "heart", "!", "coin", "note", "?", "star", "?", "food", "!", "coin", "?", "bubbles", "heart", "star", "star", "!", "coin", "bubbles"]
+const FALL_SPEED := [1.0, 0.81, 1.06, 0.92, 0.82, 1.0, 0.85, 1.24, 1.05, 0.90, 1.34, 0.96, 0.59, 0.89, 0.36, 0.40, 0.89, 1.50, 0.66]
 const VOICES := [
 	["哈哈哈", "Ha ha!"], ["芜湖！", "Whee!"], ["别煎我", "Sunny side?"],
 	["没偷哦", "Wasn't me"], ["今天粉好", "In the pink"], ["汪！", "Woof!"],
 	["豆！", "Bean!"], ["很稳定", "Rock solid"], ["开饭啦", "Lunch!"],
 	["天亮了", "Rise!"], ["轻轻松松", "Too easy"], ["呼噜…", "Purr…"],
 	["咕噜", "Blub!"], ["听见了", "All ears"], ["准了", "Granted"],
-	["起飞", "Take off!"], ["弹射！", "Boing!"], ["值钱了", "Priceless"]
+	["起飞", "Take off!"], ["弹射！", "Boing!"], ["值钱了", "Priceless"], ["服务器繁忙", "Server busy"]
 ]
 const PROP_SAYS := [
 	["躺一会儿", "Five more…"], ["再来！", "Again!"], ["有氧摸鱼", "Cardio!"],
@@ -268,6 +271,7 @@ func _gap(a:Buddy,b:Buddy)->float:
 
 func configure(w: float, h: float, lang: String, quiet: bool, _reserved: bool, _source_id: int, _progress: float, roam:=false) -> void:
 	var resize := not is_equal_approx(w, _width) or not is_equal_approx(h, _height) or roam!=_roam
+	if resize or (quiet and not _quiet): social.cancel_all(self)
 	if resize:
 		for b in _buddies:
 			if not _roam or not roam: b.floor_y=-1.
@@ -298,6 +302,7 @@ func configure(w: float, h: float, lang: String, quiet: bool, _reserved: bool, _
 ## Drop session state without replacing the stage, its signals or the cached art.
 ## A matching starter must be a fresh Buddy, not an actor from the old save.
 func reset_session() -> void:
+	social.reset(self)
 	if _laugh_voice != null: _laugh_voice.stop()
 	_voice_owner = null
 	_end_scene()
@@ -392,6 +397,7 @@ func sync_cast(ids: Array, placed: Array, traits: Array=[]) -> void:
 		_crossings.clear()
 		_hot_contacts.clear()
 	for removed in old:
+		social.cancel(self,removed)
 		_crossings.erase(removed)
 	var old_props := _furniture.duplicate()
 	var old_boxes := _prop_boxes.duplicate()
@@ -631,7 +637,7 @@ func hit_rects() -> Array[Rect2]:
 	for r in _prop_boxes:
 		result.append(r.grow(-r.size.x * 0.09))
 	for b in _buddies:
-		result.append(b.box.grow(3))
+		if not social.hidden.has(b): result.append(b.box.grow(3))
 	return result
 
 func _bitmap(texture:Texture2D) -> BitMap:
@@ -701,6 +707,11 @@ func _art_size(b:Buddy) -> Vector2:
 
 
 func _alpha_pose(b:Buddy) -> void:
+	if social.hidden.has(b):
+		b.alpha=null
+		b.collider=Rect2()
+		b.box=Rect2()
+		return
 	var tex:=b.frame
 	var angle:=b.lean
 	var center:=b.center
@@ -754,6 +765,8 @@ func _solid(b:Buddy,uv:Vector2) -> bool:
 
 func _actor_at(pos: Vector2) -> Buddy:
 	var visitor:Buddy=null
+	for b in social.front:
+		if b.collider.has_point(pos) and _solid(b,b.to_pixel*pos):return b
 	for i in range(_buddies.size() - 1, -1, -1):
 		var b := _buddies[i]
 		if b.collider.has_point(pos) and _solid(b,b.to_pixel*pos):
@@ -1024,6 +1037,7 @@ func _input(event: InputEvent) -> void:
 			if b != null:
 				if _actors.has(b):
 					_end_scene()
+				social.cancel(self,b)
 				_wake(b)
 				_reset_pose(b)
 				if b.id in [7,17] and not _quiet: b.squeeze_speed=1.45
@@ -1100,12 +1114,13 @@ func _release(pos: Vector2) -> void:
 	b.vx = 0.0
 	b.target = _fit_x(b, b.x)
 	var cheerful:=b.trait_id==Temper.Trait.CHEERFUL
+	var already_happy:=b.mood.mode=="happy"
 	if not toss and not _quiet and b.mood.mode!="happy" and _rng.randf()<(.60 if cheerful else TAP_JOY_CHANCE):
 		var seconds:=42.5 if cheerful else LAUGH_DURATION
 		if b.id!=0: seconds=27. if cheerful else float(Temper.DURATION.happy)
 		b.mood.set_mode("happy",seconds)
 	b.wait = _rng.randf_range(2.0, 4.0)
-	if toss and nursery_box.has_point(pos):
+	if toss and b.id!=18 and nursery_box.has_point(pos):
 		b.x = _fit_x(b, b.x)
 		b.target = b.x
 		b.vy = 145.0
@@ -1113,6 +1128,8 @@ func _release(pos: Vector2) -> void:
 		choose_source.emit(b.id)
 	elif toss and _drop_target(pos) >= 0:
 		_visit_prop(_drop_target(pos), b)
+	elif toss and _thrown.length()<220. and social.drop(self,b,pos):
+		_thrown=Vector2.ZERO
 	elif toss:
 		if not _quiet and _thrown.length() >= 220.:
 			if b.mood.toss_window > 0.:
@@ -1135,6 +1152,8 @@ func _release(pos: Vector2) -> void:
 		b.landing=.85
 	else:
 		_tap_jump(b)
+		if b.id==18 and already_happy:
+			_say(b,"我会稳稳地接住你~","I'll catch you, I promise~",2.)
 	if b.laugh_time >= 0: _laugh_pose(b)
 	else: _pose(b)
 	touched.emit(b.id)
@@ -1278,6 +1297,7 @@ func _update_moods(dt:float) -> void:
 	for b in _buddies:
 		var mood:=b.mood
 		mood.tick(dt,_quiet)
+		if social.active.has(b): continue
 		if b.id==14 and not _quiet:
 			b.bless_in-=dt
 			if b.bless_in<=0.:
@@ -1384,7 +1404,7 @@ func _visit_prop(index: int, actor: Buddy = null) -> void:
 		var fallback:Buddy
 		var busy_distance := INF
 		for b in _buddies:
-			if b.laugh_time >= 0.0 or b==_held:
+			if b.laugh_time >= 0.0 or b==_held or social.hidden.has(b):
 				continue
 			if _visitor_slot(b) == index:
 				actor = b
@@ -1402,6 +1422,7 @@ func _visit_prop(index: int, actor: Buddy = null) -> void:
 		return
 	if _actors.has(actor):
 		_end_scene()
+	social.cancel(self,actor)
 	_walk_to_prop(actor, index)
 	_burst(point, MINT, 6)
 
@@ -1487,6 +1508,7 @@ func play_story() -> void:
 func replay(index: int) -> void:
 	if index < 0 or index >= ACTS.size() or _buddies.is_empty() or _quiet:
 		return
+	social.cancel_all(self)
 	_end_scene()
 	_scene = index
 	_age = 0.0
@@ -1548,6 +1570,7 @@ func _end_scene() -> void:
 
 func _advance_scene(dt: float) -> void:
 	if _scene == -1:
+		if not social.events.is_empty():return
 		if not _quiet and _held == null and not _buddies.is_empty():
 			_next_story -= dt
 			if _next_story <= 0.0:
@@ -1705,6 +1728,7 @@ func _reset_pose(b:Buddy) -> void:
 
 
 func _simulate(dt:float, laugh_delta:float) -> void:
+	social.tick(self,dt)
 	for b in _buddies:
 		if b in _actors or _scene==0 or b==_held or _quiet:
 			_reset_pose(b)
@@ -1718,7 +1742,7 @@ func _simulate(dt:float, laugh_delta:float) -> void:
 		if _scene==0 and b!=_held and not b in _actors:
 			_actors.append(b)
 			_marks.append(b.x)
-		if b.id in [0,5]:_sync_joy_laugh(b)
+		if b.id in [0,5] and not social.active.has(b):_sync_joy_laugh(b)
 		if b.laugh_time>=0:
 			if not b.joy_laugh:b.laugh_time+=laugh_delta
 			if b.joy_laugh or (b.laugh_time<(PUP_DURATION if b.id==5 else LAUGH_DURATION) and b.id in [0,5]):
@@ -2111,6 +2135,7 @@ func _finish_crossings(b:Buddy) -> void:
 
 
 func _passing(a:Buddy,b:Buddy) -> bool:
+	if social.active.has(a) and b in social.active[a].cast:return true
 	return (a in _crossings and _crossings[a]!=null and b in _crossings[a]) or (b in _crossings and _crossings[b]!=null and a in _crossings[b])
 
 
@@ -2143,6 +2168,7 @@ func _resolve_contacts(dt:float)->void:
 	var contacts:={}
 	var bodies:Array[Buddy]=[]
 	for b in _buddies:
+		if social.hidden.has(b):continue
 		if b==_held:
 			_crossings.erase(b)
 			continue
@@ -2322,7 +2348,7 @@ func _pursue(b:Buddy,dt:float,previous:Vector2) -> void:
 	b.nap_after_crawl=false
 	if b.impact_cooldown<=0.:
 		for other in _buddies:
-			if other==b or other==_held or other.use_time>0. or _passing(b,other):continue
+			if other==b or other==_held or other.use_time>0. or social.hidden.has(other) or _passing(b,other):continue
 			var point:=other.collider.get_center()
 			var d:=point.distance_squared_to(center)
 			if d<nearest:
@@ -2353,16 +2379,20 @@ func _pursue(b:Buddy,dt:float,previous:Vector2) -> void:
 
 
 func _live(b: Buddy, dt: float) -> void:
-	b.previous_x = b.x
+	var performing:=social.active.has(b) and b.motion<=0.
+	if not performing: b.previous_x = b.x
 	var old_floor:=b.floor_y
 	var previous_velocity:=Vector2(b.vx,b.pace_y)
-	b.pace_y=0.
+	if not performing: b.pace_y=0.
 	b.impact_cooldown = maxf(0.0, b.impact_cooldown - dt)
 	b.reaction = maxf(b.reaction - dt, 0)
 	b.message_time = maxf(b.message_time - dt, 0)
 	b.celebrating = maxf(b.celebrating - dt, 0)
 	b.next_hop = maxf(b.next_hop - dt, 0)
 	b.landing = maxf(0.0, b.landing - dt * 5.2)
+	if performing:
+		_step_jump(b,dt,-1)
+		return
 	if b.fallen>0. and b.motion<=0.:
 		b.fallen=maxf(0.,b.fallen-dt)
 		b.target=b.x
@@ -2860,7 +2890,7 @@ func _pose(b: Buddy) -> void:
 	elif _quiet and (b.use_time <= 0.0 or b.prop not in [0,6,7]):
 		# Wind down a trampoline or treadmill visit instead of freezing the
 		# pet in midair. Keep its actual spot on the sofa, box or workstation.
-		if b.id in [12,14,15] and b.use_time<=0.0:
+		if b.id in [12,14,15,18] and b.use_time<=0.0:
 			rise=14.0+8.0*sin(t*2.4)
 			sway=sin(t*2.0)*0.095
 	elif b.use_time > 0.0:
@@ -2898,6 +2928,11 @@ func _pose(b: Buddy) -> void:
 	else:
 		if b.id==16 and moving and b.motion<=0.:
 			sway=-.19*b.direction*clampf(b.vy/155.,-1.,1.)
+		elif b.id==18 and b.y<=.1 and b.motion<=0.:
+			var wave:=t*2.35+b.step*.12
+			rise=12.+7.*sin(wave)
+			sway=-b.direction*.125*cos(wave)
+			if fposmod(t,9.)<1.25:b.icon="bubbles"
 		elif moving and b.id not in [2, 6, 7, 12, 14, 15, 16, 17]:
 			rise = absf(sin(b.step)) * 4.0
 			sway = cos(b.step) * 0.065
@@ -2997,6 +3032,7 @@ func _pose(b: Buddy) -> void:
 		var strain:=b.squeeze+.10*crawl*sin(wave-.6)
 		b.squish=Vector2(1./sqrt(1.-strain),1.-strain)
 		b.lean+=.088*b.direction*crawl*cos(wave)
+	if social.active.has(b):social.pose(self,b)
 	var size := _art_size(b)
 	var c := absf(cos(b.lean))
 	var s := absf(sin(b.lean))
@@ -3084,8 +3120,10 @@ func _draw() -> void:
 		if guest!=_held and guest.use_time>0. and _seat_index(guest)<0:
 			_draw_actor(guest)
 	for b in _buddies:
-		if b != _held and b.use_time<=0.0:
+		if b != _held and b.use_time<=0.0 and not social.front.has(b) and not social.hidden.has(b):
 			_draw_actor(b)
+	for b in social.front:
+		if not social.hidden.has(b):_draw_actor(b)
 	if _held != null:
 		_draw_actor(_held)
 	for v in _puffs:
@@ -3096,9 +3134,9 @@ func _draw() -> void:
 			draw_circle(v.p, radius + 1.0, INK, true, -1.0, true)
 			draw_circle(v.p, radius, v.c, true, -1.0, true)
 	for b in _buddies:
-		if b.message_time > 0.0 and b != _held:
+		if b.message_time > 0.0 and b != _held and not social.hidden.has(b):
 			_bubble(b.message, b.center.x, b.box.position.y - 7)
-	if _dragging and _held != null and nursery_box.has_area():
+	if _dragging and _held != null and _held.id!=18 and nursery_box.has_area():
 		var hot:=nursery_box.has_point(get_local_mouse_position())
 		var label:=("Set source" if _english else "松开设为原稿") if hot else ("Drop here" if _english else "拖到这里复印")
 		if partner_id>=0:
