@@ -104,7 +104,10 @@ func _ready():
 		toast(msg,8.)
 	elif offline>0: toast(tx("欢迎回来！离线复印了 %d 份","Welcome back! %d copies while away.")%offline,7.0)
 	if "--milkyfrog-update-failed" in OS.get_cmdline_user_args():
+		update_status="restored"
 		toast(tx("更新未完成，已恢复原版。","Update failed. Previous version restored."),6.)
+	elif "--milkyfrog-updated" in OS.get_cmdline_user_args():
+		update_status="updated"
 	if testing and not has_meta("external_test"): _verify.call_deferred()
 
 func _single() -> bool:
@@ -860,15 +863,20 @@ func _activate(id:String,shift:=false):
 		_goto(4)
 		return
 	if id=="update":
+		if not updater._state.is_empty():return
+		update_status=""
 		var result:="unsupported"
 		if not testing and profile=="user://" and not OS.has_feature("editor"):
-			if not model.save():
-				toast(tx("存档写入失败，已取消更新。","Could not save. Update cancelled."))
-				return
-			result=await updater.click(self,tray_pid)
+			if not model.save():result="save"
+			else:result=await updater.click(self,tray_pid)
 		if shutting_down:return
-		if result=="restart":_finish()
-		else:toast(updater.message(result,d.lang=="en"),4.)
+		if result=="restart":
+			_finish()
+			return
+		if result=="busy":return
+		update_status=result
+		var message:=updater.message(result,d.lang=="en")
+		toast(_update_hint() if message.is_empty() else message,4.)
 		return
 	if id in ["startup","startup_update"]:
 		_startup_clicked(id=="startup_update")
@@ -1087,6 +1095,7 @@ func _finish():
 	get_tree().quit()
 
 func _exit_tree():
+	updater._transfer.cancel()
 	if session_owner and not shutting_down:
 		model.save()
 		_remove("session.pid")

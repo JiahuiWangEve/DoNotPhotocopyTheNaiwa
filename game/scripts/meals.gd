@@ -86,13 +86,26 @@ static func tick(s,e:Dictionary,dt:float) -> void:
 				s.social.launch(s,a,-d*74.,104.)
 		"nest":
 			if t<3.22:
-				var gap:=lerpf(e.gap+9.,0.,smoothstep(.44,1.13,t))+54.*smoothstep(2.10,2.71,t)
+				var peek:=smoothstep(2.10,2.71,t)
+				if b.id==16:peek*=1.-.48*smoothstep(2.75,3.19,t)
+				var gap:=lerpf(e.gap+9.,0.,smoothstep(.44,1.13,t))+54.*peek
 				_place(s,e,0.,gap,201.,dt)
 			if _at(e,"escape",3.22):
-				_expel(s,e,d,362.,116.,0.)
+				if b.id==16:
+					var room:=maxf(0.,s._floor_y(b)-b.size.y-6.)
+					_expel(s,e,d,581.,minf(395.,sqrt(1360.*room)),0.)
+					b.spin=d*14.
+				elif b.id==6:
+					_expel(s,e,d,514.,39.,0.)
+					b.spin=d*22.
+				else:_expel(s,e,d,362.,116.,0.)
 				s.social.front.erase(a)
-				a.vy=156.
-			if _at(e,"confused",3.64):s._say(a,"蛋呢？","My egg?",1.1)
+				a.vy=255. if b.id==16 else 156.
+			if _at(e,"confused",3.64):
+				match b.id:
+					6:s._say(a,"怎么是豆？","A bean?",1.1)
+					16:s._say(a,"蛋飞了！","It flew!",1.1)
+					_:s._say(a,"蛋呢？","My egg?",1.1)
 
 static func _dog(s,e:Dictionary,b) -> void:
 	var t:float=e.age
@@ -155,5 +168,10 @@ static func pose(s,e:Dictionary,b) -> void:
 					b.zoom=.72+.018*sin(t*6.)
 					b.sleep=true
 			elif t<3.22:
-				b.zoom=1.-.48*smoothstep(.74,1.13,t)
+				var cover:=smoothstep(.74,1.13,t)
+				b.zoom=lerpf(1.,minf(1.,42./b.size.y),cover)
+				if b.id==6:b.lean+=e.dir*TAU*smoothstep(2.1,2.8,t)
+				if b.id==16:
+					var press:=.35*smoothstep(2.84,3.19,t)
+					b.squish=Vector2(1.+press,1.-press)
 				if t>2.47:b.icon="!"

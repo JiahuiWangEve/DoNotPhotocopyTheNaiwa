@@ -41,6 +41,11 @@ func _init() -> void:
 		var ids:Array=PAIRS[name]
 		_pairs[ids[0]*100+ids[1]]=name
 		_pairs[ids[1]*100+ids[0]]=name
+	# The hen also mistakes a bean or a tiny jumper for her egg. All
+	# three endings share the nest's discovery, photo and cooldown.
+	for round_pet in [6,16]:
+		_pairs[900+round_pet]="nest"
+		_pairs[round_pet*100+9]="nest"
 
 func _eligible(s,b,manual:bool) -> bool:
 	if b==s._held or active.has(b) or b.prop>=0 or b.use_time>0. or b.laugh_time>=0. or b.celebrating>0.:return false

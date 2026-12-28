@@ -23,6 +23,7 @@ func _metadata():
 	var asset:={"name":Updater.PACKAGE,"browser_download_url":url,"id":125,"url":Updater.ASSETS+"125","size":12345,"digest":"sha256:"+sha,"state":"uploaded"}
 	var info:={"tag_name":tag,"draft":false,"prerelease":false,"assets":[asset]}
 	check(Updater._asset(JSON.parse_string(JSON.stringify(info)),"1.9.9").get("sha")==sha,"numeric version and GitHub payload")
+	check(Updater._asset(info,"1.9.9").get("public_url")==url,"mirror receives the exact public download URL")
 	for version in ["1.10.0","v1.11.2","2.0.0"]:
 		check(Updater._asset(info,version).get("latest",false),"skip duplicate or older "+version)
 	for key in ["draft","prerelease"]:
@@ -44,6 +45,28 @@ func _metadata():
 		check(Updater._redirect(PackedStringArray(["Location: "+bad])).is_empty(),"wrong redirect "+bad)
 	var cdn:="https://release-assets.githubusercontent.com/token"
 	check(Updater._redirect(PackedStringArray(["LoCaTiOn: "+cdn]))==cdn,"trusted redirect")
+
+func _ranges(folder:String):
+	var path:=folder.path_join(Updater.PACKAGE)
+	var content:="0123456789abcde"
+	var parts:=Updater.Transfer._parts(path,content.length())
+	check(parts.size()==4 and parts[0].start==0 and parts.back().end==content.length(),"four ranges, uneven length")
+	for part in parts:
+		var piece:=content.substr(part.start,part.end-part.start)
+		var prefix:=FileAccess.open(part.path,FileAccess.WRITE)
+		prefix.store_string(piece.left(1))
+		prefix.close()
+		check(Updater.Transfer._keep(part)=="network","missing response keeps previous bytes")
+		var tail:=FileAccess.open(part.tmp,FileAccess.WRITE)
+		tail.store_string(piece.substr(1))
+		tail.close()
+		check(Updater.Transfer._keep(part)=="ok","resume after switching source")
+	check(Updater.Transfer._join(path,parts)=="ok" and FileAccess.get_file_as_string(path)==content,"reassembled in original order")
+	var extra:=FileAccess.open(parts[0].tmp,FileAccess.WRITE)
+	extra.store_string("error")
+	extra.close()
+	check(Updater.Transfer._keep(parts[0])=="invalid","oversized range rejected")
+	check(not Updater._verified(path,content.length(),"0".repeat(64)),"wrong mirror data cannot enter installer")
 
 func _archive(folder:String,names:Array,dist:="") -> bool:
 	var parser:=ZIPPacker.new()
@@ -122,6 +145,7 @@ func _run():
 		quit(2)
 		return
 	check(Updater._mark(folder,"owner","Milkyfrog 1"),"claim fixture")
+	_ranges(folder)
 	_fixture(base,folder)
 	if failures==0 and "--verify" in OS.get_cmdline_user_args() and "--probe-updater" in OS.get_cmdline_user_args():
 		_export_probe(base,folder)

@@ -1925,7 +1925,6 @@ func _laugh_unit(b:Buddy,n:int)->float:
 func _draw_laugh(b: Buddy):
 	if b.id==5:
 		var frame:=_pup_frame(b.laugh_time)
-		_oval(Vector2(b.center.x,_floor_y(b)-1),Vector2(b.size.x*(.36 if frame>=0 else .49),3.6),SHADOW)
 		draw_set_transform(b.box.get_center(),0,Vector2(-1,1) if b.flip else Vector2.ONE)
 		var r:=Rect2(-b.box.size*.5,b.box.size)
 		if frame>=0:draw_texture_rect_region(PUP_LAUGH,r,_pup_uv(frame),_mood_ink(b))
@@ -1936,8 +1935,6 @@ func _draw_laugh(b: Buddy):
 	var uv:=_laugh_uv(n)
 	var unit:=_laugh_unit(b,n)
 	var foot:=b.center
-	var k:=smoothstep(12.5,12.9,n/LAUGH_FPS)
-	_oval(Vector2(foot.x,_floor_y(b)-1),Vector2(b.size.x*(0.47+0.29*k),3.4),SHADOW)
 	draw_set_transform(foot,0,Vector2(-1,1) if b.flip else Vector2.ONE)
 	var ink:=_mood_ink(b)
 	draw_texture_rect_region(LAUGH_PAGES[n/144],Rect2(Vector2(-80,-204)*unit,uv.size*unit),uv,ink)
@@ -2436,6 +2433,10 @@ func _live(b: Buddy, dt: float) -> void:
 		b.roll = move_toward(b.roll, 0.0, dt * 5.4)
 	elif b.motion > 0.0 and not _quiet:
 		b.motion = maxf(0, b.motion - dt)
+		# A scripted launch can outlast the short shove timer. Keep the
+		# remaining momentum until landing, including smaller rebounds.
+		if social.active.has(b) and (b.y>0. or b.vy>0.):
+			b.motion=maxf(b.motion,dt)
 		if _roam:
 			var py:=b.floor_y+b.drift_y*dt
 			b.floor_y=clampf(py,_top_edge(b),_ground)
@@ -3106,6 +3107,12 @@ func _draw_seated(b:Buddy):
 func _draw() -> void:
 	if not _ready_for_stage:
 		return
+	# A single floor pass keeps the shadow of a later or elevated actor
+	# behind every sprite, independent of grab order or encounter layers.
+	for b in _buddies:
+		if not social.hidden.has(b):_draw_actor_shadow(b)
+	for i in _prop_boxes.size():
+		_draw_prop_shadow(i)
 	# Everything in the room sits behind the cast. Only the cardboard
 	# visitor is drawn between the two layers of its own prop.
 	for i in _prop_boxes.size():
@@ -3146,6 +3153,38 @@ func _draw() -> void:
 		_bubble(label,nursery_box.get_center().x,nursery_box.position.y-20.,true)
 
 
+func _draw_actor_shadow(b:Buddy) -> void:
+	if b.id>=_tex.size() or not _tex[b.id]:return
+	if b.use_time>0. and b.prop in [0,1,2,6]:return
+	var foot:=Vector2(b.center.x,_floor_y(b)-1.)
+	if b.laugh_time>=0.:
+		if b.id==5:
+			var seated:=_pup_frame(b.laugh_time)>=0
+			_oval(foot,Vector2(b.size.x*(.36 if seated else .49),3.6),SHADOW)
+		else:
+			var k:=smoothstep(12.5,12.9,_laugh_frame(b.laugh_time)/LAUGH_FPS)
+			_oval(foot,Vector2(b.size.x*(.47+.29*k),3.4),SHADOW)
+		return
+	var spread:=clampf(1.-b.above/220.,.36,1.)
+	var width:=b.size.x if b.id==11 and b.idle_age>=0. else _art_size(b).x
+	var footprint:=Vector2(width*.49*spread,4.3*spread)
+	foot.y+=.2
+	_oval(foot,footprint,SHADOW)
+	_oval(foot,footprint*Vector2(.71,.64),SHADOW)
+
+
+func _draw_prop_shadow(i:int) -> void:
+	var id:=_furniture[i]
+	if id>=_props.size() or not _props[id]:return
+	var rect:=_prop_rect(i)
+	if i==drag_prop_index and drag_prop_active:
+		_oval(Vector2(rect.get_center().x,_prop_floor(i)-1),Vector2(rect.size.x*.43,4),Color(0,0,0,.19))
+		rect.position.y-=6
+	if id==7:
+		for portion in [.12,.88]:
+			_oval(Vector2(rect.position.x+rect.size.x*portion,rect.end.y),Vector2(rect.size.x*.12,2.4),SHADOW)
+
+
 func _draw_prop(i: int, foreground: bool) -> void:
 	var id := _furniture[i]
 	if id >= _props.size() or not _props[id]:
@@ -3153,7 +3192,6 @@ func _draw_prop(i: int, foreground: bool) -> void:
 	var img: Texture2D = _props[id]
 	var rect := _prop_rect(i)
 	if i==drag_prop_index and drag_prop_active:
-		_oval(Vector2(rect.get_center().x,_prop_floor(i)-1),Vector2(rect.size.x*0.43,4),Color(0,0,0,0.19))
 		rect.position.y-=6
 	elif i == _pressed_prop and _prop_time > 0.0 and id not in [6,7]:
 		rect.position.y -= 4.0 * sin(_prop_time / 0.46 * PI)
@@ -3165,9 +3203,6 @@ func _draw_prop(i: int, foreground: bool) -> void:
 		var dst := Rect2(rect.position + Vector2(0, rect.size.y * t), rect.size * Vector2(1, 1 - t))
 		draw_texture_rect_region(img, dst, mask)
 	else:
-		if id==7:
-			for portion in [0.12,0.88]:
-				_oval(Vector2(rect.position.x+rect.size.x*portion,rect.end.y),Vector2(rect.size.x*0.12,2.4),SHADOW)
 		draw_texture_rect(img, rect, false)
 		if id == 7:
 			for b in _buddies:
@@ -3216,7 +3251,6 @@ func _draw_actor(b: Buddy) -> void:
 		return
 	var size := _art_size(b)
 	var t := _clock + b.phase
-	var spread := clampf(1 - b.above / 220.0, 0.36, 1.0)
 	var tint := _mood_ink(b)
 	if b.id==0 and b.frame and b.frame==_poses.get("frog_fury") and b.mood.shown=="angry" and tint.r==0.:
 		# Use the raised-palm portrait's crimson palette on the same mood clock.
@@ -3226,12 +3260,6 @@ func _draw_actor(b: Buddy) -> void:
 	if b.lid>0.0 and b.frame==_tex[b.id] and tint.r>0.9:
 		tint=Color(0.2,b.id/255.0,b.lid,tint.a)
 	_focus_motes(b,size)
-	if b.use_time <= 0.0 or b.prop not in [0, 1, 2, 6]:
-		var width:=b.size.x if b.id==11 and b.idle_age>=0. else size.x
-		var footprint := Vector2(width * 0.49 * spread, 4.3 * spread)
-		var p := Vector2(b.center.x, _floor_y(b) - 0.8)
-		_oval(p, footprint, SHADOW)
-		_oval(p, footprint * Vector2(0.71, 0.64), SHADOW)
 	if b.id in [14, 17] and not _quiet:
 		var offset := Vector2(-size.x * 0.51, -size.y * 0.22)
 		_star(b.center + offset, 3.0 + 1.8 * sin(t * 3), MAPLE)

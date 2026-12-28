@@ -13,19 +13,17 @@ const WORKER := "MilkyfrogUpdate.exe"
 const ARG := "--install-milkyfrog"
 const MAX_ZIP := 256*1024*1024
 const MAX_CONTENT := 448*1024*1024
+const Transfer=preload("res://scripts/transfer.gd")
+var _transfer:=Transfer.new()
 var _state := ""
 var _request:HTTPRequest
 var _size := 0
-var _download_path:=""
 
 func label_text(en:bool) -> String:
 	match _state:
 		"check":return "Checking…" if en else "检查中…"
 		"get":
-			var received:=_request.get_downloaded_bytes() if is_instance_valid(_request) else 0
-			if not _download_path.is_empty() and FileAccess.file_exists(_download_path):
-				var partial:=FileAccess.open(_download_path,FileAccess.READ)
-				if partial:received=partial.get_length()
+			var received:=_request.get_downloaded_bytes() if is_instance_valid(_request) else _transfer.received
 			var pct:=clampi(int(received*100./_size),0,100) if _size>0 else 0
 			return ("Getting %d%%" if en else "下载 %d%%")%pct
 		"install":return "Verifying…" if en else "校验中…"
@@ -36,6 +34,7 @@ func message(result:String,en:bool) -> String:
 		"latest":return "You have the latest version." if en else "当前已是最新版本。"
 		"unsupported":return "Update from the Windows release." if en else "请在解压后的 Windows 正式版中更新。"
 		"network":return "Couldn't reach GitHub. Try again later." if en else "未能连接 GitHub，请稍后重试。"
+		"slow":return "Download too slow. Retry in Settings." if en else "下载速度过慢，可以在设置中重试。"
 		"save":return "Could not save. Update cancelled." if en else "存档写入失败，已取消更新。"
 		"invalid":return "Package verification failed. Nothing changed." if en else "新版未通过校验，已保留当前版本。"
 		"disk":return "Check free space and write access to the game folder." if en else "请检查游戏目录的写入权限和磁盘空间。"
@@ -72,13 +71,13 @@ static func _asset(info:Variant,current:String) -> Dictionary:
 		if typeof(a.get("id")) not in [TYPE_INT,TYPE_FLOAT] or a.id<1 or a.id!=int(a.id):return {}
 		var binary:=ASSETS+str(int(a.id))
 		if a.get("url")!=binary:return {}
-		good={"tag":tag,"sha":sha,"url":binary,"bytes":int(bytes)}
+		good={"tag":tag,"sha":sha,"url":binary,"public_url":url,"bytes":int(bytes)}
 	return good
 
 func _fetch(owner_node:Node,url:String,out:String="") -> Array:
 	_request=HTTPRequest.new()
 	_request.max_redirects=0
-	_request.timeout=45. if out.is_empty() else 3600.
+	_request.timeout=16. if out.is_empty() else 300.
 	_request.use_threads=true
 	_request.download_chunk_size=32*1024
 	_request.accept_gzip=false
@@ -134,28 +133,9 @@ func _run(owner_node:Node,exe:String,tray_pid:int) -> String:
 	return result
 
 func _get_archive(owner_node:Node,asset:Dictionary,path:String) -> String:
-	# Only the fixed public API asset endpoint is passed to the system client.
-	# No curlrc, shell, PATH lookup or user-supplied URL. GitHub returns one
-	# HTTPS redirect with a signed query. Let curl handle that query verbatim.
-	var curl:=OS.get_environment("SystemRoot").replace("\\","/").path_join("System32/curl.exe")
-	if OS.get_name()=="Windows" and curl.is_absolute_path() and FileAccess.file_exists(curl):
-		var args:=PackedStringArray(["--disable","--silent","--fail","--globoff","--proto","=https","--proto-redir","=https","--location","--max-redirs","1","--header","Accept: application/octet-stream","--connect-timeout","45","--max-time","3600","--speed-limit","128","--speed-time","120","--max-filesize",str(asset.bytes),"--output",path,"--url",asset.url])
-		# Each retry asks GitHub for a fresh CDN URL and resumes at the last
-		# byte on disk. Only the verified full archive may start the installer.
-		args.append_array(PackedStringArray(["--continue-at","-"]))
-		for attempt in 5:
-			if attempt>0:await owner_node.get_tree().create_timer(minf(5.,attempt*1.5)).timeout
-			var pid:=OS.create_process(curl,args,false)
-			if pid<=0:break
-			_download_path=path
-			while OS.is_process_running(pid):await owner_node.get_tree().create_timer(.25).timeout
-			_download_path=""
-			if _verified(path,asset.bytes,asset.sha):return "ok"
-			if FileAccess.file_exists(path):
-				var partial:=FileAccess.open(path,FileAccess.READ)
-				if partial and partial.get_length()>=asset.bytes:return "invalid"
-				if partial and partial.get_length()>0:continue
-			break
+	var result:=await _transfer.run(owner_node,asset,path)
+	if result!="unsupported":return result
+	# Older Windows versions without system curl can still fetch from GitHub.
 	var reply:Array=await _fetch(owner_node,asset.url,path)
 	if not reply.is_empty() and reply[1] in [301,302,303,307,308]:
 		var cdn:=_redirect(reply[2])
@@ -278,6 +258,9 @@ static func _clean(stage:String) -> void:
 	if not parent or stage.get_file()!=STAGE or parent.is_link(STAGE):return
 	if FileAccess.get_file_as_string(stage.path_join("owner"))!="Milkyfrog 1":return
 	var files:=[WORKER,PACKAGE,"worker.log","ready","commit","abort","bad","boot","done"]
+	for i in Transfer.COUNT:
+		files.append(PACKAGE+".part"+str(i))
+		files.append(PACKAGE+".tmp"+str(i))
 	for file in FILES:
 		files.append("new-"+file)
 		files.append("old-"+file)

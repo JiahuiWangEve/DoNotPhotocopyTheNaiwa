@@ -131,11 +131,15 @@ func _run():
 	var wallet:int=game.d.coins
 	check(game.model.copy_seconds_left()==3600. and game.hits.has("rush"),"clone has regular timer and rush")
 	await click("rush")
-	check(game.d.coins==wallet and not game.d.rush_used,"unaffordable rush does not advance job")
+	check(game.d.coins==wallet and game.d.rush_count==0,"unaffordable rush does not advance job")
 	game.d.coins+=30
 	await click("rush")
-	check(game.d.coins==wallet and game.model.copy_seconds_left()==2700. and not game.hits.has("rush"),"buy one rush")
+	check(game.d.coins==wallet and game.model.copy_seconds_left()==2700. and game.hits.has("rush") and game.model.rush_price()==60,"buy one rush")
+	game.d.coins+=60
+	await click("rush")
+	check(game.d.coins==wallet and game.model.copy_seconds_left()==1800. and game.hits.has("rush") and game.model.rush_price()==120,"can rush again at twice the price")
 	game.model.tick(game.model.copy_seconds_left())
+	check(game.model.rush_price()==30,"new copy restores base cost")
 	check(game.d.counts[0]==2 and game.cfg.cast.count(0)==1,"new copy available in family")
 	game.cfg.newpet=true
 	await click("md1")
@@ -460,6 +464,28 @@ func _run():
 	snap("Debug-settings")
 	await click("update")
 	check(game.updater._state.is_empty() and game.updater._request==null and not game.shutting_down,"update stays offline during tests")
+	check(game.update_status=="unsupported" and game._update_failed(),"test profile cannot install")
+	var initial_lang:String=game.d.lang
+	for status in ["network","slow","disk","invalid","save","restored","latest","updated"]:
+		game.update_status=status
+		check(game._update_failed()==(status not in ["latest","updated"]),"update status "+status)
+		game.d.lang="zh"
+		var zh:String=game._update_hint()
+		game.d.lang="en"
+		check(not zh.is_empty() and zh!=game._update_hint(),"localized update status "+status)
+	game.d.lang=initial_lang
+	game.update_status="network"
+	game.note_time=0
+	game.queue_redraw()
+	await settle()
+	snap("Milkyfrog-Update-Failed")
+	await click("pg0")
+	await click("pg6")
+	check(game.update_status=="network" and not game.hits.update.intersects(game.hits.hidetray),"retry remains available after changing tabs")
+	await click("update")
+	check(game.update_status=="unsupported" and game.updater._request==null,"retry replaces the result without network access")
+	game.update_status=""
+	game.note_time=0
 	await click("debug_reset")
 	check(game.reset_pending and game.hits.size()==2 and not game.stage.is_processing_input(),"modal blocks other inputs")
 	snap("Milkyfrog-Reset")

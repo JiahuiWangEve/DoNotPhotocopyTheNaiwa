@@ -28,6 +28,7 @@ var reset_pending := false
 enum Startup { OFF=40, ON, MOVED, FAILED, CONFLICT, UNAVAILABLE }
 var startup_state:int = Startup.UNAVAILABLE
 var updater := preload("res://scripts/updater.gd").new()
+var update_status := ""
 enum Finish {SHELL=1, KEY, GLASS, BED, SHADOW, LAMP}
 var digits:=SystemFont.new()
 var brand:=SystemFont.new()
@@ -406,8 +407,8 @@ func _copier():
 	var quick:bool=model.duration()<model.REGULAR_SECONDS
 	if d.banked_seconds>0.:
 		label(tx("待抵扣  %s","Time saved  %s")%fmt(d.banked_seconds),347,451,13,SOFT,289,true)
-	if quick or d.rush_used:
-		label(tx("新成员快速繁育","Quick discovery") if quick else tx("本轮已加急","Rush used"),648,451,14,GREEN,179,true,true)
+	if quick:
+		label(tx("新成员快速繁育","Quick discovery"),648,451,14,GREEN,179,true,true)
 	else:
 		var price:int=model.rush_price()
 		var finish:bool=model.duration()-d.progress<=model.RUSH_SECONDS
@@ -830,6 +831,23 @@ func _album():
 	label(tx("自动留存首次互动和小剧场首演，保留最近 60 张。","Keep 60 photos, including first encounters and premieres."),223,442,13,SOFT,428)
 	btn("story",Rect2(663,404,153,46),tx("来演一场","Play a skit"),SUN,INK,"play")
 
+func _update_hint()->String:
+	match update_status:
+		"latest":return tx("已是最新版本","Up to date")
+		"updated":return tx("更新成功","Update installed")
+		"network":return tx("更新失败 · 连接中断","Connection failed")
+		"slow":return tx("更新失败 · 下载过慢","Download too slow")
+		"disk":return tx("更新失败 · 检查空间和权限","Check space and access")
+		"invalid":return tx("更新包校验失败","Verification failed")
+		"save":return tx("存档失败，更新已取消","Could not save")
+		"unsupported":return tx("需 Windows 正式版","Windows release only")
+		"restored":return tx("更新失败 · 已恢复旧版","Previous build restored")
+		"":return tx("更新后重启","Restarts game")
+		_:return tx("更新失败，请重试","Update failed")
+
+func _update_failed()->bool:
+	return update_status not in ["","latest","updated"]
+
 func _options():
 	var layouts:=[1,0,3]
 	var names:=[["桌角模式","Corner"],["横向散步","Horizontal walk"],["全桌面放养","Full desktop roam"]]
@@ -869,8 +887,15 @@ func _options():
 		var rate: int = model.DEBUG_RATES[i]
 		var r:=Rect2(475+75*i,383,69,30)
 		btn("boost%d"%i,r,"%d×"%rate,SUN if model.debug_enabled and model.debug_rate==rate else WHITE)
-	btn("update",Rect2(205,437,138,42),updater.label_text(d.lang=="en"),MINT,INK,"",15)
-	label("v"+str(ProjectSettings.get_setting("application/config/version"))+"  ·  "+tx("更新后重启","Restarts game"),349,458,13,SOFT,158,true)
+	var retry:=_update_failed() and update_status!="unsupported"
+	var caption:=tx("重试更新","Retry update") if retry else updater.label_text(d.lang=="en")
+	btn("update",Rect2(205,437,138,42),caption,MINT,INK,"",15)
+	var version:="v"+str(ProjectSettings.get_setting("application/config/version"))
+	if update_status.is_empty():
+		label(version+"  ·  "+_update_hint(),349,458,13,SOFT,158,true)
+	else:
+		label(version,349,448,12,SOFT,158,true)
+		label(_update_hint(),349,467,13,RED if _update_failed() else GREEN,158,true,true)
 	btn("hidetray",Rect2(515,437,152,42),tx("藏入托盘","Hide in tray"),WHITE,INK,"hide")
 	btn("exit",Rect2(680,437,154,42),tx("保存并退出","Save & quit"),Color("ffdbb0"),RED,"exit")
 

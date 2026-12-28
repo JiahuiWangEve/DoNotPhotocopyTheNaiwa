@@ -1,5 +1,5 @@
 Milkyfrog   /   Please Don't Photocopy Milkyfrog
-Windows x64, version 1.9.0
+Windows x64, version 1.9.1
 
 Extract the entire archive and open Milkyfrog.exe. Keep MilkyDesk.exe beside it for click-through in empty areas, the system tray and the startup shortcut. No installation or internet connection is needed. Choose EN at the bottom of the sidebar for English.
 
@@ -13,17 +13,21 @@ Choose Try a new pair to look for a new species. Recipes lists 20 pairings acros
 
 Collect all 14 species to welcome deepmilk, including on existing saves. This unique whale can join your desk and learn traits but cannot breed or be cloned. Try clicking it when happy.
 
-Choose Settings → Update game to check GitHub for a newer official release. Only this button needs internet access. The game verifies the download, saves and restarts automatically. Keep it in a writable folder.
+Choose Settings → Update game to check GitHub for a newer official release. Only this button needs internet access. Keep the game in a writable folder. If the download stalls or fails, the game tries a mirror. It checks the file size and SHA-256 against GitHub's records before saving and restarting. If the update fails, check the message in Settings and choose Retry update.
 
 Your first three discoveries take one minute each. The next three take 10, 20 and 30 minutes. Later discoveries, repeats and clones take one hour each. Short and hour-long jobs keep separate progress when you change parents.
 
-Rush an hour-long job once for 30 coins to skip 15 minutes. With less time left, Finish now costs one coin per 30 seconds remaining, rounded up. You start with 35 coins and earn one per minute, plus 20 for a discovery or 32 for a repeat.
+You can rush an hour-long job several times. Each 15-minute skip costs twice as much as the last, starting at 30 coins. With 15 minutes or less left, choose Finish now. The game rounds the remaining time up to the next 30 seconds and charges 1, 2, 4 or 8 coins per interval depending on how many times you've rushed this job. The price resets for the next job.
+
+You start with 35 coins and earn one per minute, plus 20 for a discovery or 32 for a repeat.
 
 Family and furniture
 
 In Family, click a portrait to see details. Click it again to add a pet, or right-click to recall one. Each copy you collect lets you place one more of that species. Both starters count. You can bring recalled pets back at any time.
 
 Some pets put on a little show when they meet. To try it yourself, drag one pet onto another away from furniture and gently let go. Try Milky Pup with Milky Poo, then add a second pup. Even a pet that gets swallowed comes back. Each new encounter earns 10 coins.
+
+Milky Rooster will try to hatch anything round. Try Milky Egg, Milky Bean and Hopper. All three endings count as one encounter in the Album and earn one discovery reward between them.
 
 Open Traits from Family or Shop. Each trait costs 60 coins per species and stays unlocked. Giggly pets get happy more easily, Grumpy pets get angry and Sleepy pets get lazy.
 

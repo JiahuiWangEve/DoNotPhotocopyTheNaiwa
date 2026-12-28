@@ -111,6 +111,29 @@ func _performances() -> void:
 		_check(s.social.start(s, actors[0], actors[1], true), "edge spring refused")
 		_check_event("spring", actors)
 
+func _rebound() -> void:
+	for roam in [false,true]:
+		var pets:=_arrange([16,7],roam)
+		var jumper=pets[0]
+		# Clear runway. At .68 s the old shove timer used to zero X velocity
+		# even when the jumper was still more than a body height off the ground.
+		jumper.x=67.
+		pets[1].x=156.
+		_check(s.social.start(s,jumper,pets[1]),"spring startup")
+		var descending:=0
+		for i in 84:
+			var x:float=jumper.x
+			_step()
+			if s._clock>1.93 and jumper.vy<0. and jumper.y>3.:
+				_check(jumper.x>x+.5 and jumper.vx>0.,"spring stopped in midair t %.2f x %.2f y %.2f vx %.2f wall %.2f"%[s._clock,jumper.x,jumper.y,jumper.vx,s._right])
+				descending+=1
+			if s._clock>1.93 and (jumper.y<.01 or jumper.landing>.01):break
+		_check(descending>=4,"need a long unobstructed descent")
+	for id in [6,16]:
+		var actors:=_arrange([id,9])
+		_check(s.social.start(s,actors[0],actors[1]),"hen rejected round pet")
+		_check_event("nest",actors)
+
 func _interruptions() -> void:
 	for reason in ["focus", "layout", "remove", "reset"]:
 		var actors := _arrange([5,7])
@@ -250,6 +273,7 @@ func _run() -> void:
 	s.encounter.connect(_on_encounter)
 	await process_frame
 	_performances()
+	_rebound()
 	_interruptions()
 	_swallowed()
 	_natural()

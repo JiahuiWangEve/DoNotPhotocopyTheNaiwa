@@ -199,7 +199,7 @@ func _test_collection_paths() -> void:
 		var collected:=m.BREEDABLE.size()-m.STARTERS.size()
 		while d.total<collected and minutes<500:
 			var previous:int=d.total
-			if use_rush and m.rush_price()>0:
+			if use_rush and d.rush_count==0 and m.rush_price()>0:
 				check(m.rush(),"can afford one rush on a long discovery")
 				charges+=1
 			m.tick(60.)
@@ -278,17 +278,20 @@ func _test_deepmilk() -> void:
 func _test_rush() -> void:
 	var m:=Model.new()
 	var d:=m.data
-	check(not m.rush() and d.coins==35 and not d.rush_used,"short job cannot be rushed")
+	check(not m.rush() and d.coins==35 and d.rush_count==0,"short job cannot be rushed")
 	m.set_job(0,9,0)
 	d.coins=29
 	check(m.rush_price()==30 and not m.rush() and d.coins==29 and d.progress==0.,"no partial purchase")
 	d.coins=30
-	check(m.rush() and d.coins==0 and d.progress==900. and d.rush_used,"first rush deducts exactly once")
-	d.coins=120
-	check(m.rush_price()==0 and not m.rush() and d.coins==120,"repeat rush blocked")
+	check(m.rush() and d.coins==0 and d.progress==900. and d.rush_count==1,"first rush deducts exactly once")
+	d.coins=59
+	check(m.rush_price()==60 and not m.rush() and d.coins==59 and d.rush_count==1,"failed purchase keeps the next price")
 	m.set_job(9,9,0)
-	check(d.progress==900. and not m.rush(),"switching source cannot reset a rush")
+	check(d.progress==900. and m.rush_price()==60,"switching source cannot reset a rush")
+	d.coins=420
+	check(m.rush() and d.progress==1800. and d.coins==360 and m.rush_price()==120,"second rush doubles again")
 	m.set_pair(9,9)
+	check(m.rush_price()==0 and not m.rush() and d.rush_count==2,"quick job preserves parked count")
 	m.tick(20.)
 	d.auto_print=false
 	var path:=ProjectSettings.globalize_path("res://tests/rush-%d-%d.tmp"%[OS.get_process_id(),Time.get_ticks_usec()])
@@ -296,12 +299,17 @@ func _test_rush() -> void:
 	check(m.save(),"save rush state")
 	m.setup(path)
 	d=m.data
-	check(d.rush_used and d.progress==20. and d.other_progress==900.,"parked queue and rush survive reload")
+	check(d.rush_count==2 and d.progress==20. and d.other_progress==1800.,"parked queue and rush survive reload")
 	d.auto_print=true
 	m.tick(40.)
-	check(d.counts[2]==1 and d.progress==900. and d.rush_used and not m.rush(),"discovery cannot remove the rush cap")
+	check(d.counts[2]==1 and d.progress==1800. and m.rush_price()==120,"discovery cannot remove the rush multiplier")
+	var wallet:int=d.coins
+	check(m.rush() and m.rush_price()==240 and d.coins==wallet-120,"third rush")
+	check(m.rush() and d.coins==wallet-360+32,"fourth rush completes and pays once")
+	check(d.counts[2]==2 and d.progress==0. and d.rush_count==0 and m.rush_price()==30,"next round starts at base price")
+	check(m.rush(),"start next job")
 	m.tick(2700.)
-	check(d.counts[2]==2 and d.progress==0. and not d.rush_used and m.rush_price()==30,"next round has a new rush")
+	check(d.counts[2]==3 and d.rush_count==0 and m.rush_price()==30,"natural completion resets price")
 	for suffix in ["", ".bak", ".new"]:
 		if FileAccess.file_exists(path+suffix):DirAccess.remove_absolute(path+suffix)
 	d.auto_print=false
@@ -310,7 +318,13 @@ func _test_rush() -> void:
 		var count:int=d.total
 		var before:int=d.coins
 		check(m.rush_price()==rule[1] and m.rush(),"charge only remaining work")
-		check(d.total==count+1 and d.coins==before-rule[1]+32 and d.progress==0. and not d.rush_used and not d.auto_print,"rush finishes exactly one job and keeps pause")
+		check(d.total==count+1 and d.coins==before-rule[1]+32 and d.progress==0. and d.rush_count==0 and not d.auto_print,"rush finishes exactly one job and keeps pause")
+	d.progress=2639.
+	check(m.rush() and m.rush_price()==6 and m.rush() and d.rush_count==0,"61 seconds at double price while paused")
+	for old_version in [5,6]:
+		var legacy:=Model.new()
+		legacy._restore({"version":old_version,"mode":0,"progress":921.,"rush_used":true})
+		check(legacy.data.rush_count==1 and legacy.rush_price()==60,"legacy rush counts as the first purchase")
 
 func _test_focus_credit() -> void:
 	var m:=Model.new()
@@ -456,7 +470,8 @@ func _test_furniture_layouts() -> void:
 		m.setup(path)
 		d=m.data
 		check(m._read(path).version==Model.SAVE_VERSION and not m.migrated and m.refunded==0,"furniture migration committed without a refund")
-		for key in ["coins","progress","other_progress","rush_used","focus_owned","focus_credit","banked_seconds"]:
+		check(d.rush_count==1 and m.rush_price()==60,"v5 rush purchase migrated")
+		for key in ["coins","progress","other_progress","focus_owned","focus_credit","banked_seconds"]:
 			check(d[key]==legacy[key],"v5 economy unchanged "+key)
 		for space in [3,1,0]:
 			if d.ui.space!=space:m.switch_space(space)
