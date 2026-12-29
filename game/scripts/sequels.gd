@@ -8,6 +8,8 @@ const TAKEOFF := .96
 const LAND := 2.12
 const HOP_OFF := 3.36
 const BEAN_DROP := 9.96
+const SPIT := 4.12
+const FULL_SIZE := 4.50
 const BELLY_HITS := [1.37, 1.94, 2.40, 2.78, 3.10, 3.36, 3.58, 3.78]
 
 static func _pulse(t:float, low:float, peak:float, high:float) -> float:
@@ -162,14 +164,22 @@ static func _dad(s,e:Dictionary,t:float,dt:float) -> void:
 static func _swallow(s,e:Dictionary,t:float,dt:float) -> void:
 	var pile=e.cast[0]
 	var pup=e.cast[1]
-	if t<4.12:
+	if t<SPIT:
 		var gap:float=lerpf(e.gap+11.,8.*e.k,smoothstep(1.62,2.37,t))
 		_pair(s,e,gap,245.,dt)
 	if Duets._cue(e,"bite",2.38):
 		s.social.hidden[pup]=true
 		s._burst(pile.center,s.MAPLE,7)
-	if Duets._cue(e,"burp",4.12):
+	# Once out of the mouth, a dog bounced back by a neighbour must hit
+	# the pile again instead of staying inside it until the dialogue ends.
+	if e.has("burp") and not e.has("separated") and (t>=FULL_SIZE or s._alpha_contact(pile,pup,1.).x==0.):
+		e.separated=true
+	if Duets._cue(e,"burp",SPIT):
 		s.social.hidden.erase(pup)
+		# If a bystander bumped the pile, the dog still exits its mouth.
+		pup.x=s._fit_x(pup,pile.x+e.dir*8.*e.k)
+		pup.previous_x=pup.x
+		if s._roam:pup.floor_y=clampf(s._floor_y(pile),s._top_edge(pup),s._ground)
 		pup.y=maxf(0.,minf(38.*e.k,s._floor_y(pup)-pup.size.y-6.))
 		s.social.launch(s,pup,e.dir*388.,214.)
 		pup.spin=e.dir*4.
@@ -300,18 +310,20 @@ static func _swallow_pose(s,e:Dictionary,b,i:int,t:float) -> void:
 		if t>.17 and t<1.14:b.frame=s._poses.sniff
 		elif t>=1.14 and t<2.38:b.frame=s._poses.chomp
 		b.flip=b.direction<0
-		if t<4.12:
+		if t<SPIT:
 			b.zoom=1.-gulp*.93
-			b.lean=-e.dir*gulp*.6
-			b.above=gulp*44.*e.k
-		elif t<4.55:b.zoom=.11+.89*smoothstep(4.12,4.50,t)
+			b.lean=lerpf(b.lean,-e.dir*.6,gulp)
+			b.above=lerpf(b.above,44.*e.k,gulp)
+		elif t<FULL_SIZE:b.zoom=.11+.89*smoothstep(SPIT,FULL_SIZE,t)
 		return
 	var swell:=smoothstep(1.23,1.66,t)*(1.-smoothstep(4.05,4.59,t))
 	var wobble:=sin(t*19.)*_pulse(t,2.22,2.96,4.05)
 	if (t>1.31 and t<2.44) or (t>3.92 and t<4.4):
 		b.frame=s._poses.get("poo_gulp",s._tex[7])
 		b.flip=e.dir<0
-	b.zoom+=.23*swell+.15*_pulse(t,1.45,1.85,2.36)
+	# Stage eases zoom from the previous pose on each physics substep.
+	# Sample an absolute size so the gulp cannot compound with the last one.
+	b.zoom=1.+.23*swell+.15*_pulse(t,1.45,1.85,2.36)
 	b.lean+=.11*wobble
 	b.squish+=Vector2(.072,-.101)*wobble
 	if t>2.51 and t<3.89:b.squish.x+=.08
@@ -374,7 +386,9 @@ static func _overload_pose(s,e:Dictionary,b,i:int,t:float) -> void:
 	if weight>.98 and b.message_time<=0.:b.icon="bubbles"
 
 static func pose(s,e:Dictionary,b) -> void:
-	if e.get("act","")!=e.kind or b.motion>0.:return
+	if e.get("act","")!=e.kind:return
+	# The dog regains its size during the physical launch, not after it.
+	if b.motion>0. and e.kind!="swallow":return
 	var i:int=e.cast.find(b)
 	var t:float=e.age
 	var d:int=e.dir

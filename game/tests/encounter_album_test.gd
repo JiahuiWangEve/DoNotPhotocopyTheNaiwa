@@ -108,6 +108,58 @@ func _closeup(game,kind:String,ids:Array,roam:bool):
 		check(pic.save_png(folder.path_join(file))==OK,"write preview")
 		print(file," ",pic.get_size())
 
+func _playback(game):
+	# Use the same metadata after a JSON round-trip. Current desktop actors
+	# and the original furniture may no longer match the saved close-up.
+	game._goto(4)
+	game.cfg.album=JSON.parse_string(JSON.stringify(game.cfg.album))
+	game.note_time=0.
+	game.album_index=0
+	game._load_photo()
+	await _frames(2)
+	var photo=game.album_texture
+	var live:Array=game.stage._buddies.duplicate()
+	var before:int=game.d.coins
+	var n:int=game.cfg.album.size()
+	check(game.hits.has("replay") and game.cfg.album[0].encounter=="fetch","replay offered for saved encounter")
+	game._activate("replay")
+	var player=game.album_replay
+	check(player!=null,"create embedded player")
+	if player==null:return
+	player.set_process(false)
+	for i in 240:
+		player._process(1./30.)
+		if game.album_replay==null:break
+		if player.s.social.events[0].has("returned"):
+			for k in 5:player._process(1./30.)
+			break
+	await _frames(3)
+	check(game.album_replay==player and player.s.social.events[0].roll>=.95,"original fetch ending")
+	var folder:=OS.get_environment("MILKYFROG_VERIFY")
+	if not folder.is_empty():
+		check(root.get_texture().get_image().save_png(folder.path_join("Milkyfrog-Replay.png"))==OK,"save replay preview")
+	for i in 80:
+		if game.album_replay==null:break
+		player._process(1./30.)
+	check(game.album_replay==null and game.album_texture==photo,"finish restores photo")
+	check(game.stage._buddies==live and game.cfg.album.size()==n and game.d.coins==before,"playback leaves real game alone")
+	game._activate("replay")
+	game._activate("replay")
+	check(game.album_replay==null,"stop button")
+	game._activate("replay")
+	game._activate("next")
+	check(game.album_replay==null and game.album_index==1,"paging cancels playback")
+	game._activate("replay")
+	game._fold()
+	check(game.album_replay==null,"fold cancels playback")
+	game._goto(4)
+	game._activate("replay")
+	game._goto(2)
+	check(game.album_replay==null,"navigation cancels playback")
+	game._goto(4)
+	game.album_index=0
+	game._load_photo()
+
 func _run():
 	var path:=ProjectSettings.globalize_path("res://tests/encounter-%d-%d"%[OS.get_process_id(),Time.get_ticks_usec()])
 	var album:=path.path_join("album")
@@ -158,7 +210,7 @@ func _run():
 		check(not names.has(item.file) and FileAccess.file_exists(game._photo_path()),"unique PNG on disk")
 		names[item.file]=true
 		if item.has("encounter"):
-			check(item.story==-1 and game._album_story()==-1 and not game.hits.has("replay"),"social photos cannot replay a random skit")
+			check(item.story==-1 and game._album_story()==-1 and game.hits.has("replay"),"encounter replay independent of skits")
 			check(item.actors==([5,17] if item.encounter=="gold" else [5,7]),"cast metadata retained")
 		else:
 			check(game._album_story()==2 and game.hits.has("replay"),"old skit replay still available")
@@ -188,7 +240,9 @@ func _run():
 	await _closeup(game,"fountain",[18,1],true)
 	await _closeup(game,"slap",[11,5],false)
 	await _closeup(game,"purify",[14,0],true)
+	check(game.cfg.album[0].get("ending")=="healed","healing outcome recorded")
 	await _fetch_photos(game)
+	await _playback(game)
 	var folder:=OS.get_environment("MILKYFROG_VERIFY")
 	if not folder.is_empty():
 		game._goto(4)

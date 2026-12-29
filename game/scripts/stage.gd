@@ -2205,7 +2205,8 @@ func _passing(a:Buddy,b:Buddy) -> bool:
 	if _purifying(a) or _purifying(b):return true
 	if social.active.has(a):
 		var e:Dictionary=social.active[a]
-		if b in e.cast or (e.has("released") and b in e.released):return true
+		if b in e.cast and not e.has("separated"):return true
+		if e.has("released") and b in e.released:return true
 	if social.active.has(b):
 		var e:Dictionary=social.active[b]
 		if e.has("released") and a in e.released:return true
@@ -2313,7 +2314,12 @@ func _resolve_contacts(dt:float)->void:
 	# from the edge. Unobstructed rows still stop after the first pass.
 	for iteration in maxi(8, bodies.size()*2):
 		var changed:=0
-		for i in bodies.size()-1:
+		# A returning pet can compress a full row. After three ordinary
+		# passes, sweep the remaining pressure to either end of the row.
+		var sweep:=not _roam and iteration>=3 and iteration<7
+		var reverse:=sweep and iteration%2==0
+		for row in bodies.size()-1:
+			var i:int=bodies.size()-2-row if reverse else row
 			for j in range(i+1,bodies.size()):
 				if iteration==0 and bodies[j].previous_x>bodies[i].collider.end.x+max_reach:break
 				var pair:=(1<<i)|(1<<j)
@@ -2376,6 +2382,7 @@ func _resolve_contacts(dt:float)->void:
 				var room_a:=maxf(0,a.x-_fit_x(a,0))
 				var room_b:=maxf(0,_fit_x(b,_right)-b.x)
 				var left:=minf(room_a,maxf(contact.x*a.inverse_mass/total,contact.x-room_b))
+				if sweep:left=minf(room_a,contact.x if reverse else maxf(0.,contact.x-room_b))
 				var right:=minf(room_b,contact.x-left)
 				if left>0.00001:
 					_shift_body(a,-left)

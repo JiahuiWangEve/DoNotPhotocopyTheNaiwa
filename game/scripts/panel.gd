@@ -2,6 +2,8 @@ extends Node2D
 # A single lightweight canvas keeps the control panel crisp on mixed-DPI displays.
 const Icons = preload("res://scripts/icons.gd")
 const ENCOUNTER_TITLES = preload("res://scripts/social.gd").TITLES
+const ReplaySetup = preload("res://scripts/replay_setup.gd")
+const ALBUM_FRAME := Rect2(221,91,596,164)
 const INK := Color("43371f")
 const SOFT := Color("716348")
 const LINE := Color("cdb791")
@@ -55,6 +57,7 @@ var notice := ""
 var note_time := 0.0
 var album_texture: Texture2D
 var album_index := 0
+var album_replay:Node2D
 enum Shop { TOOLS, PROPS, TRAITS }
 var shop_tab:=Shop.TOOLS
 var prop_selected:=1
@@ -779,7 +782,7 @@ func _tools():
 		var cost:int=model.FOCUS_COST if focus else model.ALBUM_COST
 		var title:=tx("番茄钟","Focus timer") if focus else tx("纪念册","Photo album")
 		var line1:=tx("自定义专注和休息时长，查看近七天记录。","Set work and break times. See your week.") if focus else tx("自动记录首次互动和小剧场首演，也能随时拍照。","Capture first encounters, skits and snapshots.")
-		var line2:=tx("每专注 5 分钟，得 2 奶币，繁育推进 1 分钟。","Every 5 min earns 2 coins and 1 min off breeding.") if focus else tx("保留最近 60 张，可以复制图片、重演小剧场。","Keep 60 photos, copy images and replay skits.")
+		var line2:=tx("每专注 5 分钟，得 2 奶币，繁育推进 1 分钟。","Every 5 min earns 2 coins and 1 min off breeding.") if focus else tx("保留最近 60 张，可重演互动和小剧场。","Keep 60 photos and replay encounters and skits.")
 		well(Rect2(205,y,625,148),Color("eadbc1"),18)
 		if focus:
 			shadow(278,y+121,51.,6.)
@@ -811,13 +814,18 @@ func _album_story()->int:
 	var story_id:=int(item.get("story",-1))
 	return story_id if story_id>=0 and story_id<stage.ACTS.size() else -1
 
+func _can_replay_encounter()->bool:
+	if album_index<0 or album_index>=cfg.album.size():return false
+	var item:Dictionary=cfg.album[album_index]
+	return item.get("actors") is Array and ReplaySetup.supported(str(item.get("encounter","")),item.actors)
+
 func _album():
 	btn("shoot",Rect2(416,27,144,35),tx("桌面快照","Snapshot"),SUN,INK,"camera")
 	well(Rect2(205,78,625,231),Color("ebdcc2"),14)
 	var n:int = cfg.album.size()
 	var story_id:=_album_story()
 	if n:
-		art(album_texture,Rect2(221,91,596,164))
+		if album_replay==null:art(album_texture,ALBUM_FRAME)
 		var e:Dictionary = cfg.album[album_index]
 		var t:String=e.title
 		var kind:String=e.get("encounter","")
@@ -836,10 +844,13 @@ func _album():
 	btn("prev",Rect2(205,324,48,37),"",WHITE,INK,"left")
 	label("%d / %d"%[album_index+1 if n else 0,n],257,342,15,INK,90,true,true)
 	btn("next",Rect2(350,324,48,37),"",WHITE,INK,"right")
-	var extra:=0 if story_id>=0 else 65
+	var can_replay:=story_id>=0 or _can_replay_encounter()
+	var extra:=0 if can_replay else 65
 	btn("copy",Rect2(413,324,150+extra,37),tx("复制图片","Copy PNG"),MINT,INK,"copy")
 	btn("folder",Rect2(576+extra,324,127+extra,37),tx("相册目录","Folder"),WHITE,INK,"folder")
-	if story_id>=0:btn("replay",Rect2(713,324,121,37),tx("重演","Replay"),WHITE,INK,"refresh")
+	if can_replay:
+		if album_replay:btn("replay",Rect2(713,324,121,37),tx("停止","Stop"),SUN,INK,"pause")
+		else:btn("replay",Rect2(713,324,121,37),tx("重演","Replay"),WHITE,INK,"refresh")
 	rule(207,381,619)
 	label(tx("桌角小剧场","Desk theatre"),222,406,17,INK,288,false,true)
 	label(tx("自动留存首次互动和小剧场首演，保留最近 60 张。","Keep 60 photos, including first encounters and premieres."),223,442,13,SOFT,428)

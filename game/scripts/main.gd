@@ -1,6 +1,7 @@
 extends "res://scripts/panel.gd"
 
 const Stage = preload("res://scripts/stage.gd")
+const AlbumReplay = preload("res://scripts/album_replay.gd")
 const Chimes = preload("res://scripts/chimes.gd")
 var chimes := Chimes.new()
 var clock_ms := 0
@@ -291,6 +292,7 @@ func _layout():
 		top=fit.logical.y-200
 		panel_y=top-510
 		dock_edge=width
+	if album_replay:album_replay.position=Vector2(panel_x,panel_y)+ALBUM_FRAME.position
 	_configure()
 	hits.clear()
 	hover=""
@@ -298,6 +300,7 @@ func _layout():
 
 func _configure():
 	var quiet:bool = cfg.quiet and d.phase in ["focus","extra"] and not d.paused
+	if quiet and album_replay:_stop_replay()
 	stage.silent = cfg.mute or d.phase in ["focus","extra"]
 	stage.partner_id=d.partner if d.mode==1 else -1
 	stage.drop_slot=next_parent
@@ -517,12 +520,20 @@ func _encounter(kind:String,cast_ids:Array):
 		# Fetch keeps one discovery and one reward. Its three visual endings
 		# can be photographed independently, including simultaneous throws.
 		var ending:=""
-		if kind=="fetch" and not stage._photo_cast.is_empty():
+		var recorded_cast:=cast_ids.duplicate()
+		if kind in ["fetch","purify","flop"] and not stage._photo_cast.is_empty():
 			var event:Dictionary=stage.social.active.get(stage._photo_cast[0],{})
-			var roll:float=event.get("roll",0.)
-			ending="crash" if roll>=.95 else ("reverse" if roll>=.75 else "return")
-		if not d.encounters[kind] or (not ending.is_empty() and not cfg.get("fetch_"+ending,false)) or _legacy_view(kind):
-			await _take_picture(title,-1,cast_ids.duplicate(),kind,ending)
+			if kind=="flop":
+				# The dragged pet may have left the close-up before the shutter.
+				if recorded_cast.size()==1 and event.has("driver"):recorded_cast.append(event.driver.id)
+			elif kind=="purify":
+				ending="healed" if event.get("heal",true) else "failed"
+			else:
+				var roll:float=event.get("roll",0.)
+				ending="crash" if roll>=.95 else ("reverse" if roll>=.75 else "return")
+		var new_fetch:bool=kind=="fetch" and not ending.is_empty() and not cfg.get("fetch_"+ending,false)
+		if not d.encounters[kind] or new_fetch or _legacy_view(kind):
+			await _take_picture(title,-1,recorded_cast,kind,ending)
 	if fresh and not in_focus and not shutting_down and generation==session_generation:
 		toast(title+tx("   +%d 奶币","   +%d coins")%model.ENCOUNTER_COINS,2.)
 
@@ -532,6 +543,7 @@ func toast(s:String,t:=3.5):
 	queue_redraw()
 
 func _goto(i:int):
+	_stop_replay()
 	if not PAGES.has(i): return
 	trait_target=-1
 	if not page_available(i):
@@ -553,6 +565,7 @@ func _goto(i:int):
 	_layout()
 
 func _fold():
+	_stop_replay()
 	trait_target=-1
 	if reset_pending:_reset_prompt(false)
 	if tray_front:
@@ -622,13 +635,18 @@ func _take_picture(title:String,story_id:=-1,cast_ids:=[],encounter_id:="",endin
 			d.encounters[encounter_id]=true
 			if not ending.is_empty():
 				item.ending=ending
-				cfg["fetch_"+ending]=true
+				if encounter_id=="fetch":cfg["fetch_"+ending]=true
 		cfg.album.push_front(item)
 		if cfg.album.size()>60:
 			var old:Dictionary=cfg.album.pop_back()
 			if str(old.file).get_basename().is_valid_int() and str(old.file).ends_with(".png"): _remove("album/"+str(old.file))
-		album_index=0
-		_load_photo()
+		# New, unrelated desktop discoveries shouldn't interrupt playback.
+		if album_replay and album_index+1<cfg.album.size():
+			album_index+=1
+			queue_redraw()
+		else:
+			album_index=0
+			_load_photo()
 		model.save()
 		if not automatic:toast(tx("已收进纪念册，可在里面复制图片","Saved. Copy the PNG from Album."))
 	else: toast(tx("保存失败，请检查磁盘空间","Could not save photo"))
@@ -637,7 +655,29 @@ func _photo_path()->String:
 	if cfg.album.is_empty():return ""
 	return profile_dir.path_join("album").path_join(str(cfg.album[album_index].file).get_file())
 
+func _stop_replay() -> void:
+	if not album_replay:return
+	album_replay.hide()
+	album_replay.queue_free()
+	album_replay=null
+	queue_redraw()
+
+func _replay_encounter() -> void:
+	if not show_panel or page!=4 or not _can_replay_encounter():return
+	var item:Dictionary=cfg.album[album_index]
+	var player:=AlbumReplay.new()
+	add_child(player)
+	player.position=Vector2(panel_x,panel_y)+ALBUM_FRAME.position
+	if not player.play(stage,item.encounter,item.actors,str(item.get("ending",""))):
+		player.queue_free()
+		toast(tx("无法重演这张照片","Replay unavailable"))
+		return
+	album_replay=player
+	player.finished.connect(_stop_replay,CONNECT_ONE_SHOT)
+	queue_redraw()
+
 func _load_photo():
+	_stop_replay()
 	album_texture=null
 	var path:=_photo_path()
 	if not path.is_empty() and FileAccess.file_exists(path):
@@ -1103,7 +1143,9 @@ func _activate(id:String,shift:=false):
 			"break":model.start_break()
 			"skip":model.skip_timer()
 			"stop":model.stop_timer()
-			"shot","shoot": _take_picture(tx("桌角快照","Desk snapshot"))
+			"shot","shoot":
+				_stop_replay()
+				_take_picture(tx("桌角快照","Desk snapshot"))
 			"folder":OS.shell_open(profile_dir.path_join("album"))
 			"copy":
 				if not album_texture: toast(tx("先拍一张照片吧","Take a picture first."))
@@ -1116,10 +1158,14 @@ func _activate(id:String,shift:=false):
 			"story","replay":
 				if d.phase in ["focus","extra"] and cfg.quiet and not d.paused:
 					toast(tx("请先退出安静专注","Leave quiet focus first."))
-				elif id=="story": stage.play_story()
+				elif id=="story":
+					_stop_replay()
+					stage.play_story()
+				elif album_replay:_stop_replay()
+				elif _can_replay_encounter():_replay_encounter()
 				elif _album_story()>=0:
 					stage.replay(_album_story())
-				else: toast(tx("请选择小剧场照片进行重演","Pick a skit premiere first."))
+				else: toast(tx("请选择互动或小剧场照片","Pick an encounter or skit photo."))
 			"exit":_finish()
 	queue_redraw()
 	if not testing and not shutting_down: model.save()
