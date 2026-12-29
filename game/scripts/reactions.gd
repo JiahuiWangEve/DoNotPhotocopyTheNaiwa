@@ -73,6 +73,8 @@ static func tick(s,e:Dictionary,dt:float) -> void:
 				else:
 					if nearby:
 						s.social.launch(s,a,-e.dir*195.,112.)
+						if s.social._until.get("reverse",0.)<=s._clock and s._rng.randf()<.25:
+							e.reverse_due=t+.85
 					s._say(a,"劝不动","No luck",1.6)
 	if e.kind in ["crack","stare"]:
 		for pet in e.cast:

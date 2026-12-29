@@ -152,6 +152,12 @@ func setup():
 		var cell:=Rect2i((i%3)*512,(i/3)*512,512,512)
 		turn.append(_sprite(cat_sheet.get_region(cell),false))
 	poses_by_name["cat_turn"]=turn
+	var antics:Image=load("res://assets/antics.png").get_image()
+	var variants:=["bunny_base","hen_flap","cube_cat","poo_frog","poo_gulp","pup_flat"]
+	tile=antics.get_size()/Vector2i(3,2)
+	for i in variants.size():
+		var rect:=Rect2i(Vector2i(i%3,i/3)*tile,tile)
+		poses_by_name[variants[i]]=_sprite(antics.get_region(rect),false)
 	pets[1]=_card(load("res://assets/mini-calm.jpg"),Rect2i(25,6,294,347),319,
 		[Rect2(78,333,76,18.5),Rect2(201,333,75,18.5)],
 		[Vector2i(77,115),Vector2i(166,57)])

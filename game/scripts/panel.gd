@@ -823,6 +823,10 @@ func _album():
 		var kind:String=e.get("encounter","")
 		if kind in ENCOUNTER_TITLES:t=local(ENCOUNTER_TITLES[kind])
 		elif story_id>=0:t=local(stage.ACTS[story_id])
+		if kind=="fetch":
+			match e.get("ending",""):
+				"reverse":t+=tx(" · 被捡的竟是我"," · Who fetched whom?")
+				"crash":t+=tx(" · 一起摔了"," · Crash landing")
 		label(t,219,264,16,INK,596,true,true)
 		label(e.date,219,287,13,SOFT,596,true)
 	else:

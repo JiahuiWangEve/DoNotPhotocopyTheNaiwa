@@ -22,6 +22,41 @@ func _frames(count:int):
 		await process_frame
 		await RenderingServer.frame_post_draw
 
+func _fetch_photos(game):
+	var s=game.stage
+	var coins:int=game.d.coins
+	var n:int=game.cfg.album.size()
+	for roll in [.1,.85,.99,.85]:
+		s.reset_session()
+		s.social.enabled=true
+		s.configure(1152,280,"zh",false,false,0,.2,false)
+		s.sync_cast([5,6],[])
+		var cast:Array=s._buddies.duplicate()
+		for i in 2:
+			cast[i].x=170.+i*335.
+			cast[i].target=cast[i].x
+			s._pose(cast[i])
+		s.social._scan=100.
+		check(s.social.begin(s,"fetch",cast,true),"fetch staged")
+		var e:Dictionary=s.social.events[0]
+		e.home=Vector2(170.,s._ground)
+		e.roll=roll
+		for i in 200:
+			s._clock+=1./30.
+			s._simulate(1./30.,1./30.)
+			if e.snapped:break
+		check(e.snapped and e.has("returned")==(roll>=.95),"fetch shutter timing")
+		await _frames(2)
+	check(game.cfg.album.size()==n+3 and game.d.coins==coins+game.model.ENCOUNTER_COINS,"three photos but one reward")
+	var entries:Dictionary=game.model._read(game.model._path).ui
+	for i in 3:
+		var key:String=["crash","reverse","return"][i]
+		check(entries.album[i].get("ending")==key and entries.get("fetch_"+key,false),"saved "+key)
+		var folder:=OS.get_environment("MILKYFROG_VERIFY")
+		if not folder.is_empty():
+			var src:String=game.profile_dir.path_join("album").path_join(entries.album[i].file)
+			check(DirAccess.copy_absolute(src,folder.path_join("Milkyfrog-Dog-"+key+".png"))==OK,"save ending preview")
+
 func _closeup(game,kind:String,ids:Array,roam:bool):
 	var s=game.stage
 	s.reset_session()
@@ -153,6 +188,7 @@ func _run():
 	await _closeup(game,"fountain",[18,1],true)
 	await _closeup(game,"slap",[11,5],false)
 	await _closeup(game,"purify",[14,0],true)
+	await _fetch_photos(game)
 	var folder:=OS.get_environment("MILKYFROG_VERIFY")
 	if not folder.is_empty():
 		game._goto(4)

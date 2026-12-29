@@ -417,6 +417,7 @@ func sync_cast(ids: Array, placed: Array, traits: Array=[]) -> void:
 			_furniture.append(int(i))
 	var previous_slots: Array[int] = []
 	if old_props != _furniture:
+		social.cancel_prop(self)
 		_cancel_prop_drag()
 		_pressed_prop = -1
 		_prop_boxes.clear()
@@ -926,6 +927,7 @@ func _fit_props() -> void:
 
 
 func _leave_prop(i: int) -> void:
+	social.cancel_prop(self,i)
 	for b in _buddies:
 		if _visitor_slot(b) == i:
 			b.prop = -1
@@ -1047,6 +1049,7 @@ func _input(event: InputEvent) -> void:
 				if _actors.has(b):
 					_end_scene()
 				b.caught_on_phone=b.id==0 and (b.frame==_poses.get("screen") or b.frame==_poses.get("glance")) and b.frame!=null
+				social.hand.remember(self,b)
 				social.cancel(self,b)
 				_wake(b)
 				_reset_pose(b)
@@ -1111,6 +1114,7 @@ func _drag_to(pos: Vector2) -> void:
 	b.vx = 0.0
 	b.vy = 0.0
 	_pose(b)
+	social.hand.drag(self,b,pos)
 
 
 func _release(pos: Vector2) -> void:
@@ -1125,6 +1129,16 @@ func _release(pos: Vector2) -> void:
 	b.target = _fit_x(b, b.x)
 	var cheerful:=b.trait_id==Temper.Trait.CHEERFUL
 	var already_happy:=b.mood.mode=="happy"
+	if not toss and social.hand.clicked(self,b):
+		touched.emit(b.id)
+		return
+	if toss:
+		social.hand.press={}
+		for ev in social.events.duplicate():
+			if ev.kind=="pluck" and ev.get("hen")==b and not ev.has("pop"):
+				social.Gestures.pop(self,ev)
+			elif ev.kind=="flop" and ev.get("driver")==b and (ev.cast[0].box.has_point(pos) or _thrown.length()>=220.):
+				social.cancel(self,ev.cast[0])
 	var caught:=b.caught_on_phone and not toss and not _quiet and social.begin(self,"caught",[b],true)
 	b.caught_on_phone=false
 	if not toss and not caught and not _quiet and b.mood.mode!="happy" and _rng.randf()<(.60 if cheerful else TAP_JOY_CHANCE):
@@ -1161,6 +1175,7 @@ func _release(pos: Vector2) -> void:
 		b.motion = 0.95
 		b.reaction = 0.6
 		_burst(b.center, MAPLE, 4)
+		if _thrown.length()>=220.:social.hand.fetch(self,b)
 	elif _quiet:
 		b.vy=60.*sqrt(float(FALL_SPEED[b.id]))
 		b.landing=.85
@@ -1435,6 +1450,7 @@ func _say(b: Buddy, zh: String, en: String, duration: float) -> void:
 func _visit_prop(index: int, actor: Buddy = null) -> void:
 	if index < 0 or index >= _prop_boxes.size():
 		return
+	social.cancel_prop(self,index)
 	_pressed_prop = index
 	_prop_time = 0.46
 	var point := _prop_rect(index).get_center()
@@ -1645,6 +1661,7 @@ func _process(delta: float) -> void:
 	_update_moods(dt)
 	var mouse := get_local_mouse_position()
 	_poll_prop_drag(mouse)
+	social.hand.pointer_step(self,mouse,dt)
 	if _held != null and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and Time.get_ticks_msec() - _last_move_ms > 160:
 		_release(mouse)
 	# Local motion events can stop while the cursor is over the desktop.
@@ -1725,6 +1742,10 @@ func _start_idle(b:Buddy) -> bool:
 	for other in _buddies:
 		if other.idle_age>=0.: return false
 	var span:=0.
+	if b.id==16 and social.enabled and social._until.get("catch",0.)<=_clock:
+		for whale in _buddies:
+			if whale.id==18 and whale.mood.mode=="happy" and _gap(whale,b)<510. and whale.motion<=0. and social._eligible(self,whale,true):
+				if social.begin(self,"catch",[whale,b],false):return true
 	match b.id:
 		0: span=PHONE_RAISE+_rng.randf_range(2.,7.)+PHONE_FINISH
 		1: span=2.7
@@ -1807,6 +1828,9 @@ func _simulate(dt:float, laugh_delta:float) -> void:
 		_pose(b)
 		_group_jump(b,dt)
 	_resolve_contacts(dt)
+	if not _collision_cast.is_empty():
+		social.begin(self,"pileup",_collision_cast,false)
+		_collision_cast=[]
 	if _roam and dock_block.has_area():
 		for b in _buddies:
 			if b!=_held and b.use_time<=0.:_avoid_dock(b)
@@ -2150,6 +2174,8 @@ func _resolve_depth(a:Buddy,b:Buddy,sideways:float)->bool:
 			_share_anger(first,last)
 			_share_anger(last,first)
 			if hit_a or hit_b:
+				if hit_a:_consider_pileup(first,last)
+				if hit_b:_consider_pileup(last,first)
 				if hit_a:last.drift_y=minf(440.,absf(last.drift_y)*1.35+56.)
 				if hit_b:first.drift_y=-minf(440.,absf(first.drift_y)*1.35+56.)
 				_hit_flash(Vector2(contact.z,contact.y))
@@ -2173,11 +2199,16 @@ func _finish_crossings(b:Buddy) -> void:
 func _purifying(b:Buddy) -> bool:
 	if b.id!=14 or not social.active.has(b):return false
 	var event:Dictionary=social.active[b]
-	return event.kind=="purify" and event.cast[0]==b
+	return event.kind in ["purify","reverse"] and event.cast[0]==b
 
 func _passing(a:Buddy,b:Buddy) -> bool:
 	if _purifying(a) or _purifying(b):return true
-	if social.active.has(a) and b in social.active[a].cast:return true
+	if social.active.has(a):
+		var e:Dictionary=social.active[a]
+		if b in e.cast or (e.has("released") and b in e.released):return true
+	if social.active.has(b):
+		var e:Dictionary=social.active[b]
+		if e.has("released") and a in e.released:return true
 	return (a in _crossings and _crossings[a]!=null and b in _crossings[a]) or (b in _crossings and _crossings[b]!=null and a in _crossings[b])
 
 
@@ -2239,6 +2270,13 @@ func _sleeper(b:Buddy) -> Buddy:
 	return target
 
 
+var _collision_cast:Array=[]
+
+func _consider_pileup(sender:Buddy,target:Buddy) -> void:
+	# Finish the contact solver before a new animation takes control of velocity.
+	if _roam and social.enabled and target.trait_id==Temper.Trait.HOTHEADED and _collision_cast.is_empty():
+		_collision_cast=social.Spectacle.chase(self,sender,target)
+
 func _resolve_contacts(dt:float)->void:
 	if dt<=0:return
 	if _quiet or _buddies.size()<2:
@@ -2251,7 +2289,7 @@ func _resolve_contacts(dt:float)->void:
 		if b==_held:
 			_crossings.erase(b)
 			continue
-		if b.use_time>0. or _purifying(b):
+		if b.use_time>0. or _purifying(b) or social.in_transit(b):
 			_crossings[b]=null
 			continue
 		if b in _crossings: _finish_crossings(b)
@@ -2325,6 +2363,8 @@ func _resolve_contacts(dt:float)->void:
 						_share_anger(a,b)
 						_share_anger(b,a)
 						if rush_a or rush_b:
+							if rush_a:_consider_pileup(a,b)
+							if rush_b:_consider_pileup(b,a)
 							if rush_a:_angry_hit(b,1,closing)
 							if rush_b:_angry_hit(a,-1,closing)
 							_hit_flash(Vector2(contact.y,contact.z))
@@ -3218,11 +3258,18 @@ func photo_frame(kind:String) -> SubViewport:
 	frame._roam=_roam
 	frame._english=_english
 	if kind.is_empty():frame._actors.assign(cast)
+	var box:=Rect2()
 	for event in social.events:
 		if event.kind==kind and event.cast[0] in cast:
 			frame.social.events.append(event)
+			var slot:int=event.prop_index
+			if slot>=0 and slot<_prop_boxes.size():
+				frame._props=_props
+				frame._prop_boxes=_prop_boxes
+				frame._furniture=_furniture
+				frame._portrait_prop=slot
+				box=_prop_rect(slot)
 			break
-	var box:=Rect2()
 	for b in _buddies:
 		if b not in cast:continue
 		frame._buddies.append(b)
@@ -3258,18 +3305,25 @@ func photo_frame(kind:String) -> SubViewport:
 	return view
 
 
+var _portrait_prop:=-1
+
 func _draw() -> void:
 	if not _ready_for_stage:
+		return
+	if _portrait and not social.events.is_empty() and social.events[0].kind=="photobomb":
+		social.draw(self)
 		return
 	# A single floor pass keeps the shadow of a later or elevated actor
 	# behind every sprite, independent of grab order or encounter layers.
 	for b in _buddies:
 		if not social.hidden.has(b):_draw_actor_shadow(b)
 	for i in _prop_boxes.size():
+		if _portrait and i!=_portrait_prop:continue
 		_draw_prop_shadow(i)
 	# Everything in the room sits behind the cast. Only the cardboard
 	# visitor is drawn between the two layers of its own prop.
 	for i in _prop_boxes.size():
+		if _portrait and i!=_portrait_prop:continue
 		_draw_prop(i, false)
 	for guest in _buddies:
 		var seat := _seat_index(guest)
@@ -3418,7 +3472,7 @@ func _draw_actor(b: Buddy) -> void:
 	if b.lid>0.0 and b.frame==_tex[b.id] and tint.r>0.9:
 		tint=Color(0.2,b.id/255.0,b.lid,tint.a)
 	_focus_motes(b,size)
-	if b.id in [14, 17] and not _quiet and social.active.get(b,{}).get("kind","")!="charge":
+	if b.id in [14, 17] and not _quiet and social.active.get(b,{}).get("kind","") not in ["charge","blackout","poweroff"]:
 		var offset := Vector2(-size.x * 0.51, -size.y * 0.22)
 		_star(b.center + offset, 3.0 + 1.8 * sin(t * 3), MAPLE)
 		_star(b.center - offset, 4.0 - 1.8 * sin(t * 3), PAPER)

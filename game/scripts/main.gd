@@ -513,8 +513,16 @@ func _encounter(kind:String,cast_ids:Array):
 		queue_redraw()
 	var generation:=session_generation
 	var title:=local(ENCOUNTER_TITLES[kind])
-	if d.album_owned and not testing and (not d.encounters[kind] or _legacy_view(kind)):
-		await _take_picture(title,-1,cast_ids.duplicate(),kind)
+	if d.album_owned and not testing:
+		# Fetch keeps one discovery and one reward. Its three visual endings
+		# can be photographed independently, including simultaneous throws.
+		var ending:=""
+		if kind=="fetch" and not stage._photo_cast.is_empty():
+			var event:Dictionary=stage.social.active.get(stage._photo_cast[0],{})
+			var roll:float=event.get("roll",0.)
+			ending="crash" if roll>=.95 else ("reverse" if roll>=.75 else "return")
+		if not d.encounters[kind] or (not ending.is_empty() and not cfg.get("fetch_"+ending,false)) or _legacy_view(kind):
+			await _take_picture(title,-1,cast_ids.duplicate(),kind,ending)
 	if fresh and not in_focus and not shutting_down and generation==session_generation:
 		toast(title+tx("   +%d 奶币","   +%d coins")%model.ENCOUNTER_COINS,2.)
 
@@ -555,7 +563,7 @@ func _fold():
 	note_time=0
 	_layout()
 
-func _take_picture(title:String,story_id:=-1,cast_ids:=[],encounter_id:=""):
+func _take_picture(title:String,story_id:=-1,cast_ids:=[],encounter_id:="",ending:=""):
 	if not d.album_owned or DisplayServer.get_name()=="headless":return
 	var generation:=session_generation
 	var automatic:=story_id>=0 or not encounter_id.is_empty()
@@ -563,7 +571,7 @@ func _take_picture(title:String,story_id:=-1,cast_ids:=[],encounter_id:=""):
 	if automatic:
 		# Give simultaneous discoveries their own frame at the actual cue.
 		# The regular desktop and its toolbar remain visible and interactive.
-		var key:String=encounter_id if story_id<0 else "story%d"%story_id
+		var key:String=encounter_id+ending if story_id<0 else "story%d"%story_id
 		if _pending_photos.has(key):return
 		var view:SubViewport=stage.photo_frame(encounter_id)
 		if view==null:return
@@ -612,6 +620,9 @@ func _take_picture(title:String,story_id:=-1,cast_ids:=[],encounter_id:=""):
 		if not encounter_id.is_empty():
 			item.encounter=encounter_id
 			d.encounters[encounter_id]=true
+			if not ending.is_empty():
+				item.ending=ending
+				cfg["fetch_"+ending]=true
 		cfg.album.push_front(item)
 		if cfg.album.size()>60:
 			var old:Dictionary=cfg.album.pop_back()

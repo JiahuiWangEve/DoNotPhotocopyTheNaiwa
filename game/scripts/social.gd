@@ -11,7 +11,20 @@ const Pile = preload("res://scripts/pile.gd")
 const Groups = preload("res://scripts/groups.gd")
 const Reactions = preload("res://scripts/reactions.gd")
 const Rules = preload("res://scripts/encounter_rules.gd")
+const Comedy = preload("res://scripts/comedy.gd")
+const Sequels = preload("res://scripts/sequels.gd")
+const Spectacle = preload("res://scripts/spectacle.gd")
+const Gestures = preload("res://scripts/gestures.gd")
 const ACTS := {
+	"fetch":Gestures,"flop":Gestures,"pluck":Gestures,
+	"cursor":Gestures,"brake":Gestures,"poweroff":Gestures,
+	"ear":Comedy,"mute":Comedy,"wings":Comedy,"liquid":Comedy,"shadow":Comedy,
+	"forgery":Comedy,"shell":Comedy,"coffee":Comedy,
+	"reverse":Sequels,"belly":Sequels,"dad":Sequels,"swallow":Sequels,"catch":Sequels,
+	"blackout":Sequels,"think":Sequels,"missing":Sequels,"context":Sequels,
+	"distill":Sequels,"overload":Sequels,"stop":Sequels,
+	"march":Spectacle,"storm":Spectacle,"miracle":Spectacle,
+	"jailbreak":Spectacle,"pileup":Spectacle,"photobomb":Spectacle,
 	"rain":Heaven,"lift":Heaven,"charge":Heaven,
 	"online":Whale,"fountain":Whale,"loading":Whale,
 	"swat":CatPlay,"slap":CatPlay,"quantum":OddPairs,"toilet":OddPairs,"fake":OddPairs,
@@ -39,10 +52,27 @@ const TITLES := {
 	"glance":["群体惊鸿一瞥","All eyes on you"], "caught":["摸鱼被抓","Caught scrolling"],
 	"duel":["谁先动谁先输","Don't flinch"], "crack":["笑场","Broke character"],
 	"purify":["神的偏爱","Divine favor"], "giggles":["笑声污染","Contagious laughter"],
-	"relay":["起床气接力","Rude awakening"]
+	"relay":["起床气接力","Rude awakening"],
+	"ear":["左耳进，右耳出","In one ear, out the other"],"mute":["主动降噪","Noise cancellation"],
+	"wings":["借我飞一下","Borrowed wings"],"liquid":["猫是液体","Liquid cats"],
+	"shadow":["紧急迫降","Emergency landing"],"forgery":["盗版奶蛙","Counterfeit frog"],
+	"shell":["金蝉脱壳","The great escape"],"coffee":["咖啡豆","Coffee bean"],
+	"reverse":["劝架劝红了","Take your own advice"],"belly":["笑得肚子疼","Belly laughs"],
+	"dad":["孵出个爹","Who's your daddy?"],"swallow":["禁止套娃","No nesting dolls"],
+	"catch":["我会稳稳地接住你～","I'll catch you, I promise~"],"blackout":["发光污染","Light pollution"],
+	"fetch":["捡回来了","Fetch!"],"flop":["专业碰瓷","Professional victim"],
+	"pluck":["拔萝卜","Tug of war"],"cursor":["鼠标也是鼠","Another mouse"],
+	"brake":["碰不得","Don't touch!"],"poweroff":["一键关机","Power off"],
+	"think":["深度思考","Deep thinking"],"missing":["缺少参数","Missing parameter"],
+	"context":["上下文过长","Context too long"],"distill":["模型蒸馏","Model distillation"],
+	"overload":["服务器过载","Server overload"],"stop":["已停止思考","Thinking stopped"],
+	"march":["奶家大迁徙","The great migration"],"storm":["奶豆风暴","Bean cyclone"],
+	"miracle":["神迹","A miracle"],"jailbreak":["集体越狱","The jailbreak"],
+	"pileup":["大型追尾事故","Pile-up"],"photobomb":["合影失败","Photobomb"]
 }
 # First two IDs define the order of the actors independent of drag direction.
 const PAIRS := {
+	"ear":[13,6],"wings":[0,9],"shadow":[11,15],"context":[18,9],"stop":[18,11],
 	"snack":[5,7], "gold":[5,17], "gulp":[0,2], "nest":[9,2],
 	"hunt":[11,3], "carry":[3,6], "copy":[0,1], "twins":[1,1],
 	"bowling":[2,6], "spring":[16,7], "gild":[15,7], "oracle":[14,0],
@@ -52,6 +82,15 @@ const PAIRS := {
 }
 # Total seconds and the photo / first discovery cue.
 const TIMING := {
+	"ear":[5.75,2.31],"mute":[5.65,3.20],"wings":[5.45,2.97],"liquid":[6.25,3.93],
+	"shadow":[4.90,2.54],"forgery":[5.40,3.25],"shell":[6.2,3.42],"coffee":[5.45,2.79],
+	"reverse":[3.55,2.27],"belly":[5.55,3.02],"dad":[6.1,3.15],"swallow":[5.85,3.14],
+	"catch":[4.9,2.72],"blackout":[5.7,3.58],"think":[12.9,5.06],"missing":[3.2,1.08],
+	"context":[6.65,3.44],"distill":[5.88,3.25],"overload":[6.75,4.24],"stop":[4.91,2.68],
+	"march":[7.8,5.75],"storm":[6.2,4.12],"miracle":[6.25,3.80],
+	"jailbreak":[7.65,4.22],"pileup":[6.55,4.43],"photobomb":[5.65,3.36],
+	"fetch":[8.0,6.2],"flop":[3.35,1.73],"pluck":[2.1,.74],
+	"cursor":[3.6,2.11],"brake":[2.52,1.12],"poweroff":[3.7,1.86],
 	"snack":[5.35,1.87], "gold":[3.85,1.89], "gulp":[4.95,1.83], "nest":[4.9,2.70],
 	"hunt":[5.2,2.33], "carry":[5.1,2.75], "chain":[6.4,3.40], "buffet":[4.,1.68],
 	"copy":[5.6,3.55], "twins":[3.5,1.72], "bowling":[3.,1.04], "spring":[3.2,1.34],
@@ -73,6 +112,7 @@ var _until := {}
 var _scan := 6.
 var _pairs := {}
 var rules:=Rules.new()
+var hand:=Gestures.new()
 
 func _init() -> void:
 	for name in PAIRS:
@@ -89,6 +129,14 @@ func _eligible(s,b,manual:bool) -> bool:
 	if b==s._held or active.has(b) or b.prop>=0 or b.use_time>0. or b.laugh_time>=0. or b.celebrating>0.:return false
 	if manual:return true
 	return b.motion<=0. and b.mood.mode=="calm" and b.reaction<=0. and b.fallen<=0. and b.idle_age<0. and b.y<2.
+
+func in_transit(b) -> bool:
+	if not active.has(b):return false
+	var event:Dictionary=active[b]
+	match event.kind:
+		"fetch":return not event.has("returned") and (b==event.cast[0] or event.has("pickup"))
+		"liquid","coffee","march","miracle","photobomb","jailbreak","storm":return b.motion<=0.
+	return false
 
 func _extra(s, actors:Array, id:int, near, radius:float) -> void:
 	var best=null
@@ -111,6 +159,20 @@ func drop(s, b, pos:Vector2) -> bool:
 
 func start(s,a,b,manual:=true) -> bool:
 	if not enabled or s._quiet or s._scene>=0 or a==b:return false
+	if manual and a.id==11 and b.id==18 and active.has(b) and active[b].kind=="think" and _eligible(s,a,true):
+		# Drop the thought bubbles from their current height. Leaving them
+		# on the whale's floor would immediately wake it at the tap.
+		var beans:Array=active[b].cast.slice(1)
+		for bean in beans:bean.y=bean.above
+		cancel(s,b)
+		for i in beans.size():
+			var bean=beans[i]
+			var side:=1 if bean.x>b.x else -1
+			launch(s,bean,side*(208.+i*49.),118.)
+			bean.spin=side*7.
+		if not begin(s,"stop",[b,a],true):return false
+		active[b].released=beans
+		return true
 	if manual and a.id in [7,17] and active.has(b) and active[b].kind=="stack":
 		var stack:Dictionary=active[b]
 		if stack.cast.size()>=5 or stack.get("crashed",false) or not _eligible(s,a,true):return false
@@ -121,7 +183,7 @@ func start(s,a,b,manual:=true) -> bool:
 	if events.size()>=(3 if s._roam else 1):return false
 	var idea:=rules.choose(s,a,b,manual)
 	if not idea.is_empty():
-		return begin(s,idea[0],idea[1],manual)
+		return begin(s,idea[0],idea[1],manual,idea[2] if idea.size()>2 else -1)
 	if a not in s._buddies or b not in s._buddies or not _eligible(s,a,manual) or not _eligible(s,b,manual):return false
 	var kind:String=_pairs.get(a.id*100+b.id,"")
 	if kind.is_empty():return false
@@ -148,19 +210,21 @@ func start(s,a,b,manual:=true) -> bool:
 	if started:_until[base]=_until[kind]
 	return started
 
-func begin(s,kind:String,cast:Array,manual:bool) -> bool:
+func begin(s,kind:String,cast:Array,manual:bool,prop_index:=-1) -> bool:
 	if not enabled or s._quiet or s._scene>=0 or cast.is_empty() or not TIMING.has(kind):return false
+	if kind in ["liquid","coffee"] and (prop_index<0 or prop_index>=s._prop_boxes.size() or s._furniture[prop_index]!=(6 if kind=="liquid" else 11)):return false
 	if events.size()>=(3 if s._roam else 1) or (not manual and _until.get(kind,0.)>s._clock):return false
 	for b in cast:
 		if b not in s._buddies or b==s._held or active.has(b) or b.prop>=0 or b.use_time>0.:return false
-		if b.laugh_time>=0. and kind!="crack":return false
+		if b.laugh_time>=0. and kind not in ["crack","belly"] and not (kind=="fetch" and b==cast[1]):return false
 	var side:int=cast[0].direction
 	if cast.size()>1:
 		side=1 if cast[1].x>=cast[0].x else -1
 		if absf(cast[1].x-cast[0].x)<6.:side=1 if cast[0].x<s._right*.5 else -1
 	var e:={"kind":kind,"cast":cast,"age":0.,"dir":side,"duration":TIMING[kind][0],
-		"shot":TIMING[kind][1],"snapped":false,"watched":false}
+		"shot":TIMING[kind][1],"snapped":false,"watched":false,"prop_index":prop_index}
 	events.append(e)
+	if kind=="fetch" and cast[1].laugh_time>=0.:s._end_laugh(cast[1])
 	for pet in cast:_attach(s,pet,e)
 	if kind in ["snack","gold","gulp","buffet","carry","chain"]:front[cast[1]]=true
 	if kind=="nest":front[cast[0]]=true
@@ -170,13 +234,15 @@ func begin(s,kind:String,cast:Array,manual:bool) -> bool:
 		_until["parade"]=_until[kind]
 		_until["charge"]=_until[kind]
 	if kind=="purify":_until[kind]=s._clock+13.
+	if kind in ["distill","loading"]:rules.distill_next=kind=="loading"
+	if kind in ["cursor","flop"]:_until[kind]=s._clock+15.
 	if kind=="online":_until[kind]=s._clock+s._rng.randf_range(40.,76.)
 	return true
 
 func _attach(s,pet,e:Dictionary) -> void:
 	active[pet]=e
 	s._reset_pose(pet)
-	if pet.mood.mode=="lazy" and e.kind not in ["loaf","sofa"]:s._wake(pet)
+	if pet.mood.mode=="lazy" and e.kind not in ["loaf","sofa","blackout"]:s._wake(pet)
 	pet.previous_x=pet.x
 	pet.motion=0.
 	pet.vx=0.
@@ -237,6 +303,16 @@ func tick(s,dt:float) -> void:
 	for i in range(events.size()-1,-1,-1):
 		var e:=events[i]
 		e.age+=dt
+		if e.kind=="purify" and e.has("reverse_due") and e.age>=e.reverse_due:
+			e.kind="reverse"
+			e.age=0.
+			e.duration=TIMING.reverse[0]
+			e.shot=TIMING.reverse[1]
+			e.snapped=false
+			_until.reverse=s._clock+35.
+		if e.prop_index>=0 and (e.prop_index>=s._prop_boxes.size() or e.prop_index==s.drag_prop_index):
+			_finish(s,e,false)
+			continue
 		if e.age>=e.duration:
 			_finish(s,e,true)
 			continue
@@ -254,7 +330,9 @@ func tick(s,dt:float) -> void:
 			_watch(s,e)
 		if not e.snapped and e.age>=e.shot:
 			e.snapped=true
-			s.report_encounter(e.kind,e.cast)
+			if e.kind=="flop" and e.get("driver") in s._buddies and s._gap(e.driver,e.cast[0])<235.:
+				s.report_encounter(e.kind,[e.cast[0],e.driver])
+			else:s.report_encounter(e.kind,e.cast)
 
 func pose(s,b) -> void:
 	var e:Dictionary=active[b]
@@ -327,8 +405,13 @@ func _finish(s,e:Dictionary,completed:bool) -> void:
 func cancel(s,b) -> void:
 	if active.has(b):_finish(s,active[b],false)
 
+func cancel_prop(s,index:int=-1) -> void:
+	for event in events.duplicate():
+		if event.prop_index>=0 and (index<0 or index==event.prop_index):_finish(s,event,false)
+
 func cancel_all(s) -> void:
 	while not events.is_empty():_finish(s,events.back(),false)
+	hand=Gestures.new()
 
 func reset(s) -> void:
 	cancel_all(s)
