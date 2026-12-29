@@ -228,6 +228,7 @@ func _test_deepmilk() -> void:
 	m.next_pair()
 	var last:=m.preview()
 	check(last>=0 and d.counts[last]==0 and d.counts[whale]==0 and not m.reward_pending,"one species short of the whale")
+	check(not m.set_job(whale,9,0) and m.preview()==last,"cannot clone an unclaimed reward")
 	var offline:=Model.new()
 	offline._restore(d.duplicate(true))
 	offline._advance(offline.duration(),true,Time.get_unix_time_from_system())
@@ -236,7 +237,7 @@ func _test_deepmilk() -> void:
 	check(notices.size()==12 and notices.back()==[last,true,true] and d.last_id==last,"reward ready at final print without a second signal")
 	check(d.total==12 and d.coins==698 and d.counts[whale]==1 and d.seen[whale]==d.seen[last],"no extra job or coins")
 	check(m.name_of(whale)=="deepmilk" and m.route_for(whale).is_empty() and d.recipes[whale].is_empty(),"no recipe for the reward")
-	check(not m.set_job(whale,whale,0) and not m.set_pair(0,whale) and not m.set_pair(whale,9) and m.suggest(whale,whale)<0,"cannot copy or breed deepmilk")
+	check(not m.set_pair(whale,whale) and not m.set_pair(0,whale) and not m.set_pair(whale,9) and m.suggest(whale,whale)<0,"deepmilk is never a parent")
 	m.reward_pending=false
 	m.tick(m.duration())
 	check(d.counts[whale]==1 and not m.reward_pending and notices.size()==13,"subsequent jobs do not award another")
@@ -257,19 +258,34 @@ func _test_deepmilk() -> void:
 	d=m.data
 	check(not m.reward_pending and d.counts[whale]==1,"legacy gift persisted once without a manual save")
 	check(m.buy_trait(whale,1),"unlocked whale can equip a personality")
-	d.ui.cast=[whale,whale]
-	d.ui.cast_traits=[1,0]
-	d.counts[whale]=5
-	d.source=whale
-	d.partner=whale
+	check(m.set_job(whale,whale,0) and m.preview()==whale and m.duration()==3600.,"the reward is an ordinary one-hour clone source")
+	var before:int=d.total
+	var wallet:int=d.coins
+	for price in [30,60,120,240]:
+		check(m.rush_price()==price and m.rush(),"rush a whale at the normal rate")
+	check(d.total==before+1 and d.last_id==whale and d.counts[whale]==2 and d.coins==wallet-450+m.REPEAT_COINS,"one clone costs one job, not another gift")
+	check(not m.reward_pending and d.recipes[whale].is_empty() and not d.tried.has("18/18"),"copies create neither gift notices nor recipes")
+	d.ui.cast=[whale,whale,whale]
+	d.ui.cast_traits=[1,0,1]
+	check(m.set_job(whale,3,0) and m.rush() and m.save(),"save another active whale job")
+	m.setup(path)
+	d=m.data
+	check(d.counts[whale]==2 and d.ui.cast==[whale,whale] and d.ui.cast_traits==[1,0],"keep both whales with their own personalities, but trim a third")
+	check(d.source==whale and d.partner==3 and d.mode==0 and d.last_id==whale and d.progress==900. and m.rush_price()==60 and not m.reward_pending,"restore copy queue and last whale")
+	d.auto_print=true
+	m._advance(6300.,true,Time.get_unix_time_from_system())
+	check(d.counts[whale]==4 and d.total==before+3 and not m.reward_pending,"offline whale copies count normally")
+	var bad:=d.duplicate(true)
+	bad.mode=1
+	bad.partner=whale
 	var restored:=Model.new()
-	restored._restore(d.duplicate(true))
-	check(restored.data.counts[whale]==1 and restored.data.ui.cast==[whale] and restored.data.ui.cast_traits==[1],"trim duplicate whales while keeping the personality")
+	restored._restore(bad)
 	check(restored.data.source==0 and restored.data.partner==9,"invalid saved whale job repaired")
 	d.counts[last]=0
 	var incomplete:=Model.new()
 	incomplete._restore(d.duplicate(true))
 	check(incomplete.data.counts[whale]==0 and incomplete.data.ui.cast.is_empty() and not incomplete.has_trait(whale,1),"incomplete roster cannot keep an invalid reward")
+	check(incomplete.data.source!=whale and incomplete.data.last_id!=whale and not incomplete.set_job(whale,9,0),"incomplete roster also drops an invalid whale job")
 	offline.debug_enabled=true
 	check(offline.reset_progress()==Model.ResetResult.DONE and offline.data.counts[whale]==0 and not offline.reward_pending,"debug reset clears the gift and pending notice")
 	for suffix in ["",".bak",".new"]:

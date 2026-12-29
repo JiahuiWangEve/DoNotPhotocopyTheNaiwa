@@ -442,21 +442,25 @@ func _pin(id:int):
 	_sync_cast()
 
 func _put_parent(id:int,slot:int):
-	if id not in model.BREEDABLE or d.counts[id]<=0:return
-	if slot==0:model.set_job(id,d.partner,d.mode)
-	else:model.set_job(d.source,id,1)
+	if slot==0:
+		if not model.set_job(id,d.partner,d.mode):return
+	elif not model.set_pair(0 if d.source==model.REWARD else d.source,id):return
 	next_parent=1-slot if d.mode==1 else 0
 	selecting=-1
 	recipe_page=-1
 	selected=id
 
 func _use(id:int):
-	if id not in model.BREEDABLE:
-		if id==model.REWARD:toast(tx("deepmilk 是全收集奖励，不能复印。","deepmilk is a unique reward and cannot be copied."))
-		return
-	var slot:=next_parent if d.mode==1 else 0
-	_put_parent(id,slot)
-	toast(tx("已放入亲本 ","Loaded parent ")+("A" if slot==0 else "B")+"  ·  "+model.name_of(id))
+	if id not in model.ACTIVE or d.counts[id]<=0:return
+	if id==model.REWARD or d.mode==0:
+		if not model.set_job(id,d.partner,0):return
+		next_parent=0
+		selected=id
+		toast(tx("原样复印","Clone")+"  ·  "+model.name_of(id))
+	else:
+		var slot:=next_parent
+		_put_parent(id,slot)
+		toast(tx("已放入亲本 ","Loaded parent ")+("A" if slot==0 else "B")+"  ·  "+model.name_of(id))
 	_goto(0)
 
 func _touched(id:int):
@@ -895,20 +899,21 @@ func _activate(id:String,shift:=false):
 	if id.begins_with("pg"):
 		_goto(int(id.substr(2)))
 	elif id in ["md0","md1"]:
-		model.set_job(d.source,d.partner,int(id.right(1)))
+		var source:int=0 if id=="md1" and d.source==model.REWARD else d.source
+		model.set_job(source,d.partner,int(id.right(1)))
 		next_parent=0
 	elif id.begins_with("parent"):
 		selecting=int(id.right(1))
 	elif id.begins_with("choose"):
 		var c:=int(id.substr(6))
-		if c not in model.BREEDABLE:return
+		if c not in model.ACTIVE or (c==model.REWARD and d.mode!=0):return
 		if d.counts[c]>0:_put_parent(c,selecting)
 		else:
 			selected=c
 			_goto(2)
 	elif id.begins_with("turn"):
 		var slot:=int(id.substr(4,1))
-		var ids:=discovered(true)
+		var ids:=discovered(d.mode==1)
 		var old:int=d.source if slot==0 else d.partner
 		_put_parent(ids[posmod(ids.find(old)+(1 if id.ends_with("1") else -1),ids.size())],slot)
 	elif id.begins_with("route"):
@@ -1039,6 +1044,8 @@ func _activate(id:String,shift:=false):
 				if not path.is_empty() and model.set_pair(path[0],path[1]):
 					next_parent=0
 					_goto(0)
+			"clone_reward":
+				if selected==model.REWARD:_use(selected)
 			"use","use_b":
 				if selected not in model.BREEDABLE:return
 				if id=="use":

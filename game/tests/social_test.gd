@@ -91,6 +91,7 @@ func _check_event(kind: String, actors: Array) -> void:
 func _performances() -> void:
 	for data in CASES:
 		var actors := _arrange(data.slice(1))
+		if data[0]=="parade":s.social.rules.charge_next=false
 		_check(s.social.start(s, actors[0], actors[1], true), data[0] + " refused manual start")
 		_check_event(data[0], actors)
 	# A hunt can turn into the same chase, with an optional fourth participant.

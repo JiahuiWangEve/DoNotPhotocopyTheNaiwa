@@ -350,7 +350,8 @@ func _parent(slot:int,center:int):
 		keycap(Rect2(x-11,146,22,25),WHITE,hover==k,11)
 		ico("left" if i==0 else "right",x,158,12)
 		action(k,Rect2(x-14,141,28,35))
-	label(("A  " if slot==0 else "B  ")+model.name_of(id),center-62,232,14,INK,124,true,true)
+	var prefix:=("A  " if slot==0 else "B  ") if d.mode==1 else ""
+	label(prefix+model.name_of(id),center-62,232,14,INK,124,true,true)
 	action(key,hit)
 
 func _copier():
@@ -365,6 +366,8 @@ func _copier():
 	var pair:bool=d.mode==1
 	if model.debug_enabled:
 		label(tx("调试加速  %d×","Debug speed  %d×")%model.debug_rate,345,46,15,RED,210,false,true)
+	elif not pair:
+		label(tx("点头像换原稿","Click a portrait to change the original"),318,46,13,SOFT,249,true)
 	else:
 		label(tx("点头像换亲本，同一种可以选两次","Pick a parent twice to pair identical pets"),318,46,13,SOFT,249,true)
 	well(Rect2(205,78,625,174),Color("e8d9bc"),18)
@@ -417,23 +420,28 @@ func _copier():
 
 func _select_parent():
 	var slot:="A" if selecting==0 else "B"
-	label(tx("选择亲本 ","Pick parent ")+slot,354,46,16,GREEN,185,true,true)
+	var cloning:bool=d.mode==0
+	label(tx("选择原稿","Pick original") if cloning else tx("选择亲本 ","Pick parent ")+slot,354,46,16,GREEN,185,true,true)
 	well(Rect2(205,78,625,314),Color("ebdcc2"),15)
-	for slot_index in model.BREEDABLE.size():
-		var i:int=model.BREEDABLE[slot_index]
-		var x:int=215+(slot_index%7)*87
-		var y:int=85+(slot_index/7)*152
-		var rect:=Rect2(x,y,83,146)
+	var pool:Array=model.ACTIVE if cloning and d.counts[model.REWARD]>0 else model.BREEDABLE
+	var columns:=8 if pool.size()>14 else 7
+	var stride:=76 if columns==8 else 87
+	for slot_index in pool.size():
+		var i:int=pool[slot_index]
+		var x:int=215+(slot_index%columns)*stride
+		var y:int=85+(slot_index/columns)*152
+		var rect:=Rect2(x,y,stride-4,146)
 		var unlocked:bool=d.counts[i]>0
 		var key:="choose%d"%i
 		var chosen:bool=(d.source if selecting==0 else d.partner)==i
 		if chosen or key==hover:keycap(rect,SUN if chosen else WHITE,false,12)
 		var h:float={1:73.,6:54.,16:39.}.get(i,96.)
-		shadow(x+41,y+108,31,5.)
-		art(atlas.pets[i],Rect2(x+5,y+109-h,73,h),Color.WHITE if unlocked else Color(.31,.27,.20,.36))
-		label(model.name_of(i) if unlocked else "?",x+2,y+126,14,INK,79,true,chosen)
+		h=minf(h,(stride-14.)*atlas.pets[i].get_height()/atlas.pets[i].get_width())
+		shadow(rect.get_center().x,y+108,31,5.)
+		art(atlas.pets[i],Rect2(x+5,y+109-h,stride-14,h),Color.WHITE if unlocked else Color(.31,.27,.20,.36))
+		label(model.name_of(i) if unlocked else "?",x+2,y+126,14,INK,stride-8,true,chosen)
 		action(key,rect)
-	label(tx("亲本会留在图鉴里。点剪影可查看配方。","Parents stay in your family. Tap a silhouette for a clue."),210,436,15,SOFT,442)
+	if not cloning:label(tx("亲本会留在图鉴里。点剪影可查看配方。","Parents stay in your family. Tap a silhouette for a clue."),210,436,15,SOFT,442)
 	btn("back",Rect2(687,415,139,42),tx("返回","Back"))
 
 func _recipes():
@@ -541,7 +549,7 @@ func _reward_card(active:Array):
 		label("%d / %d"%[discovered(true).size(),model.BREEDABLE.size()],737,293,13,SOFT,83,true,true)
 	elif id in active:
 		box(Rect2(764,283,29,17),LCD,7)
-		label("×1",764,291,11,GLOW,29,true,true)
+		label("×%d"%active.count(id),764,291,11,GLOW,29,true,true)
 	action(key,r)
 
 func _family():
@@ -607,7 +615,9 @@ func _family():
 				label(caption,698,383,12,INK,87,true,true)
 				label(amount,698,399,13,INK,87,true,true)
 			btn("cast_add",Rect2(789,373,38,36),"",PAPER if full or capacity<=0 else SUN,SOFT if full or capacity<=0 else INK,"plus")
-		if not reward:
+		if reward:
+			btn("clone_reward",Rect2(656,425,171,38),tx("原样复印","Clone"),SUN)
+		else:
 			btn("use",Rect2(656,425,80,38),tx("亲本 A","Slot A"))
 			btn("use_b",Rect2(746,425,81,38),tx("亲本 B","Slot B"))
 	elif reward:

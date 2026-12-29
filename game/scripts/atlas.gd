@@ -126,6 +126,18 @@ func setup():
 		"lower":_sprite(glance.get_region(Rect2i(half,0,half,glance.get_height())),false),
 		"screen":expressions[1]
 	}
+	var paws:Image=load("res://assets/paws.png").get_image()
+	var actions:=["cat_swat","dog_swat","mouse_bite","mouse_ouch"]
+	var tile:=paws.get_size()/2
+	for i in actions.size():
+		var rect:=Rect2i(Vector2i(i%2,i/2)*tile,tile)
+		poses_by_name[actions[i]]=_sprite(paws.get_region(rect),false)
+	var look:Image=load("res://assets/look.png").get_image()
+	var faces:=["seated","front_frog","front_hen","front_mouse"]
+	tile=look.get_size()/2
+	for i in faces.size():
+		var rect:=Rect2i(Vector2i(i%2,i/2)*tile,tile)
+		poses_by_name[faces[i]]=_sprite(look.get_region(rect),false)
 	var encounter_sheet:Image=load("res://assets/encounters.png").get_image()
 	var names:=["sniff","chomp","full","gulp","nest","lift"]
 	for i in names.size():

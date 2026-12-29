@@ -206,7 +206,11 @@ func set_pair(a:int,b:int) -> bool:
 	return set_job(a,b,1)
 
 func set_job(a:int,b:int,mode:int) -> bool:
-	if mode not in [0,1] or not can_pair(a,b):return false
+	if mode==0:
+		# A clone has only one source. Keep a legal B slot parked for pairing.
+		if a not in ACTIVE or data.counts[a]<=0:return false
+		if b not in BREEDABLE or data.counts[b]<=0:b=9
+	elif mode!=1 or not can_pair(a,b):return false
 	var was_short:=duration()<REGULAR_SECONDS
 	data.source=a
 	data.partner=b
@@ -336,8 +340,7 @@ func _copy(offline: bool, when: float) -> void:
 		printed.emit(id, fresh)
 
 func _sync_reward(when:float) -> void:
-	# The whale is a unique gift. Do not mint coins, change the last result,
-	# spend a job or emit a second print signal when the collection fills.
+	# Only the first whale is a gift. Later copies are ordinary paid jobs.
 	for id in BREEDABLE:
 		if data.counts[id]<=0:
 			data.counts[REWARD]=0
@@ -345,11 +348,11 @@ func _sync_reward(when:float) -> void:
 			data.touches[REWARD]=0
 			return
 	if data.counts[REWARD]==0:
+		data.counts[REWARD]=1
 		reward_pending=true
 		data.seen[REWARD]=_day(when)
 	elif data.seen[REWARD].is_empty():
 		data.seen[REWARD]=_day(when)
-	data.counts[REWARD]=1
 
 func _day(timestamp: float) -> String:
 	return Time.get_date_string_from_unix_time(floori(timestamp) + _tz_seconds)
@@ -633,7 +636,7 @@ func _restore(saved: Dictionary) -> void:
 	for id in STARTERS:
 		data.counts[id]=maxi(1,data.counts[id])
 		if data.seen[id].is_empty():data.seen[id]=Time.get_date_string_from_system()
-	# Restore the unique gift before validating purchased traits and cast slots.
+	# Restore the gift and any copies before validating traits and cast slots.
 	_sync_reward(Time.get_unix_time_from_system())
 	var old_version:=int(saved.get("version",1))
 	# Only pre-shop saves are eligible for a copier upgrade refund.
@@ -658,8 +661,8 @@ func _restore(saved: Dictionary) -> void:
 	_restore_traits(old_version)
 	if data.ui.has("stories"):
 		data.ui.stories = _ids(data.ui.stories,range(20),20) if data.ui.stories is Array else []
-	if data.last_id not in BREEDABLE: data.last_id=0
-	if data.source not in BREEDABLE or data.counts[data.source]==0:
+	if data.last_id not in ACTIVE or data.counts[data.last_id]==0: data.last_id=0
+	if data.source not in ACTIVE or data.counts[data.source]==0 or (data.source==REWARD and data.mode!=0):
 		data.source=0
 	if old_version<2:
 		# Version 1 used [source, operation], not [parent, parent].
@@ -671,7 +674,7 @@ func _restore(saved: Dictionary) -> void:
 					data.partner=pair[0] if pair[1]==data.source else pair[1]
 					break
 	if data.mode not in [0,1]:data.mode=1
-	if not can_pair(data.source,data.partner): data.partner=9
+	if data.partner not in BREEDABLE or data.counts[data.partner]==0:data.partner=9
 	for key in ["focus_min", "short_min", "long_min"]:
 		data[key] = clampi(data[key], 1, 240)
 	if not data.focus_owned or data.phase not in ["focus", "short", "long", "extra"]:

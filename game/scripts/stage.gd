@@ -111,6 +111,10 @@ class Buddy:
 	var pixel_region := Rect2()
 	var to_pixel := Transform2D.IDENTITY
 	var frame: Texture2D
+	var tint:=Color.WHITE
+	var caught_on_phone:=false
+	var relay_until:=0.
+	var relay_hops:=0
 	var previous_x := 0.0
 	var inverse_mass := 1.0
 	var impact_cooldown := 0.0
@@ -1037,6 +1041,7 @@ func _input(event: InputEvent) -> void:
 			if b != null:
 				if _actors.has(b):
 					_end_scene()
+				b.caught_on_phone=b.id==0 and (b.frame==_poses.get("screen") or b.frame==_poses.get("glance")) and b.frame!=null
 				social.cancel(self,b)
 				_wake(b)
 				_reset_pose(b)
@@ -1115,12 +1120,16 @@ func _release(pos: Vector2) -> void:
 	b.target = _fit_x(b, b.x)
 	var cheerful:=b.trait_id==Temper.Trait.CHEERFUL
 	var already_happy:=b.mood.mode=="happy"
-	if not toss and not _quiet and b.mood.mode!="happy" and _rng.randf()<(.60 if cheerful else TAP_JOY_CHANCE):
+	var caught:=b.caught_on_phone and not toss and not _quiet and social.begin(self,"caught",[b],true)
+	b.caught_on_phone=false
+	if not toss and not caught and not _quiet and b.mood.mode!="happy" and _rng.randf()<(.60 if cheerful else TAP_JOY_CHANCE):
 		var seconds:=42.5 if cheerful else LAUGH_DURATION
 		if b.id!=0: seconds=27. if cheerful else float(Temper.DURATION.happy)
 		b.mood.set_mode("happy",seconds)
 	b.wait = _rng.randf_range(2.0, 4.0)
-	if toss and b.id!=18 and nursery_box.has_point(pos):
+	if caught:
+		b.vy=125.
+	elif toss and nursery_box.has_point(pos):
 		b.x = _fit_x(b, b.x)
 		b.target = b.x
 		b.vy = 145.0
@@ -1193,6 +1202,9 @@ func _wake(b:Buddy, by_collision:=false) -> void:
 	# Roll once on leaving sleep. The impact itself cannot transmit the new anger.
 	var hotheaded:=b.trait_id==Temper.Trait.HOTHEADED
 	var grumpy:=by_collision and _rng.randf()<(.90 if hotheaded else WAKE_ANGER_CHANCE)
+	if grumpy and social.enabled and not _quiet:
+		b.relay_until=_clock+5.5
+		b.relay_hops=0
 	b.mood.set_mode("angry" if grumpy else "calm",HOTHEAD_ANGER_SECONDS if grumpy and hotheaded else -1.,false)
 	b.mood.shown=b.mood.mode
 	b.mood.intensity=0.
@@ -1234,7 +1246,7 @@ func _say_line(lines: Array) -> String:
 
 
 func _can_catch(b:Buddy) -> bool:
-	return b.mood.mode=="calm" and b.mood.quiet_time<=0. and b!=_held and b.prop<0 and b.laugh_time<0. and b not in _actors and b.celebrating<=0.
+	return b.mood.mode=="calm" and b.mood.quiet_time<=0. and b!=_held and b.prop<0 and b.laugh_time<0. and b not in _actors and b.celebrating<=0. and not social.active.has(b)
 
 
 func _share_anger(sender:Buddy,other:Buddy) -> void:
@@ -1265,6 +1277,9 @@ func _bless(god:Buddy) -> bool:
 
 func _share_joy(sender:Buddy) -> void:
 	var mood:=sender.mood
+	# Each new link takes a beat to laugh. Roster order should never let
+	# a contagious wave cross a whole row within one rendered frame.
+	if social.enabled and not mood.laugh_chain.is_empty() and mood.elapsed<.55:return
 	var ordinary:=mood.can_share and mood.elapsed>=1.6 and mood.elapsed<=6.
 	var neighbour:Buddy
 	var nearest:=JOY_RADIUS
@@ -1280,15 +1295,28 @@ func _share_joy(sender:Buddy) -> void:
 			if distance>=JOY_RADIUS or mood.cheer_attempts.has(key):continue
 			mood.cheer_attempts[key]=true
 			if _rng.randf()<CHEERFUL_CATCH_CHANCE:
-				other.mood.set_mode("happy",8.,false)
-				other.activity=0
+				_infect(sender,other)
 		elif distance<nearest:
 			nearest=distance
 			neighbour=other
 	if neighbour!=null:
 		mood.can_share=false
-		neighbour.mood.set_mode("happy",8.,false)
-		neighbour.activity=0
+		_infect(sender,neighbour)
+
+func _infect(sender:Buddy,other:Buddy) -> void:
+	other.mood.set_mode("happy",8.,false)
+	other.activity=0
+	if not social.enabled:return
+	var chain:Array=sender.mood.laugh_chain.duplicate()
+	if chain.is_empty():chain.append(sender.id)
+	chain.append(other.id)
+	other.mood.laugh_chain=chain
+	if chain.size()>=3:
+		other.vy=maxf(other.vy,116.)
+		_burst(other.center,MINT,3)
+		if social._until.get("giggles",0.)<=_clock:
+			social._until["giggles"]=_clock+35.
+			encounter.emit("giggles",chain.duplicate())
 
 
 func _update_moods(dt:float) -> void:
@@ -1297,6 +1325,7 @@ func _update_moods(dt:float) -> void:
 	for b in _buddies:
 		var mood:=b.mood
 		mood.tick(dt,_quiet)
+		if mood.mode!="angry" or _quiet:b.relay_until=0.
 		if social.active.has(b): continue
 		if b.id==14 and not _quiet:
 			b.bless_in-=dt
@@ -2152,9 +2181,44 @@ func _contact_moods(a:Buddy,b:Buddy,contacts:Dictionary) -> void:
 					pet.mood.set_mode("angry",HOTHEAD_ANGER_SECONDS,false)
 					pet.activity=0
 					pet.wait=.30
-	# Sleepers only roll for wake-up anger, even when a collision is re-solved.
-	_wake(a,true)
-	_wake(b,true)
+	# A relay begins with an actual grumpy wake-up. Only contact with
+	# another sleeper passes the baton. It is never a timed area effect.
+	if _is_runner(a) and b.mood.mode=="lazy":
+		_relay_touch(a,b)
+	elif _is_runner(b) and a.mood.mode=="lazy":
+		_relay_touch(b,a)
+	else:
+		_wake(a,true)
+		_wake(b,true)
+
+func _is_runner(b:Buddy) -> bool:
+	return social.enabled and b.relay_until>_clock and b.mood.mode=="angry" and b.prop<0 and not social.active.has(b)
+
+func _relay_touch(sender:Buddy,other:Buddy) -> void:
+	sender.relay_until=0.
+	# The previous runner calms down on hand-off instead of overtaking
+	# a smaller, slower companion and waking the next sleeper itself.
+	sender.mood.set_mode("calm",0.,false)
+	sender.wait=1.6
+	_wake(other)
+	other.mood.set_mode("angry",HOTHEAD_ANGER_SECONDS if other.trait_id==Temper.Trait.HOTHEADED else -1.,false)
+	other.relay_hops=sender.relay_hops+1
+	other.relay_until=_clock+5.5 if other.relay_hops<6 else 0.
+	_burst(other.center,CORAL,5)
+	if social._until.get("relay",0.)<=_clock:
+		social._until["relay"]=_clock+35.
+		encounter.emit("relay",[sender.id,other.id])
+
+func _sleeper(b:Buddy) -> Buddy:
+	var target:Buddy
+	var best:=INF
+	for other in _buddies:
+		if other.mood.mode!="lazy" or other==_held or other.prop>=0 or other in _actors or social.active.has(other):continue
+		var gap:=_gap(b,other)
+		if gap<best:
+			target=other
+			best=gap
+	return target
 
 
 func _resolve_contacts(dt:float)->void:
@@ -2335,16 +2399,17 @@ func _wander(b: Buddy) -> void:
 	b.wait = _rng.randf_range(1.7, 5.0)
 
 
-func _pursue(b:Buddy,dt:float,previous:Vector2) -> void:
+func _pursue(b:Buddy,dt:float,previous:Vector2,sleeper:Buddy=null) -> void:
 	# Aim at bodies, not shadows. Re-evaluate each step, so dragging a target
 	# away or removing it from the roster never leaves a stale destination.
 	var nearest:=INF
 	var aim:=Vector2.ZERO
-	var center:=Vector2(b.x,b.floor_y-b.size.y*.5-b.y)
+	var center:=Vector2(b.x,_floor_y(b)-b.size.y*.5-b.y)
 	b.activity=0
 	b.nap_after_crawl=false
 	if b.impact_cooldown<=0.:
 		for other in _buddies:
+			if sleeper!=null and other!=sleeper:continue
 			if other==b or other==_held or other.use_time>0. or social.hidden.has(other) or _passing(b,other):continue
 			var point:=other.collider.get_center()
 			var d:=point.distance_squared_to(center)
@@ -2355,8 +2420,8 @@ func _pursue(b:Buddy,dt:float,previous:Vector2) -> void:
 		b.vx=0.
 		b.roll=move_toward(b.roll,0.,dt*8.)
 	else:
-		var here:=Vector2(b.x,b.floor_y)
-		var goal:=Vector2(_fit_x(b,aim.x),clampf(aim.y+b.size.y*.5+b.y,_top_edge(b),_ground))
+		var here:=Vector2(b.x,_floor_y(b))
+		var goal:=Vector2(_fit_x(b,aim.x),clampf(aim.y+b.size.y*.5+b.y,_top_edge(b),_ground) if _roam else _ground)
 		var direction:=here.direction_to(goal)
 		var speed:=clampf(Vector2(_width,_height).length()*.16,240.,420.)
 		var travel:=minf(speed,maxf(0.,previous.dot(direction))+1250.*dt)*dt
@@ -2364,7 +2429,7 @@ func _pursue(b:Buddy,dt:float,previous:Vector2) -> void:
 		var delta:=next-here
 		if absf(direction.x)>.08:b.direction=1 if direction.x>0. else -1
 		b.x=next.x
-		b.floor_y=next.y
+		if _roam:b.floor_y=next.y
 		b.vx=delta.x/maxf(.00001,dt)
 		# A vertical approach still turns a full revolution. Keep the sign
 		# near vertical so small changes to the target don't flip the sprite.
@@ -2415,7 +2480,8 @@ func _live(b: Buddy, dt: float) -> void:
 	var right := _fit_x(b, _right)
 	var lower := minf(old_x, left)
 	var upper := maxf(old_x, right)
-	var chase:=_roam and b.mood.mode=="angry" and b.prop<0 and not _quiet and ai<0 and b.motion<=0.
+	var sleeper:=_sleeper(b) if _is_runner(b) and b.motion<=0. else null
+	var chase:=(_roam or sleeper!=null) and b.mood.mode=="angry" and b.prop<0 and not _quiet and ai<0 and b.motion<=0.
 	if not chase and b.id not in [2,6] and b.roll!=0.:
 		b.roll=move_toward(b.roll,0.,dt*8.)
 	if ai>=0 and b.motion<=0.:
@@ -2468,7 +2534,7 @@ func _live(b: Buddy, dt: float) -> void:
 	elif b.use_time > 0.0:
 		_tick_visit(b,dt)
 	elif chase:
-		_pursue(b,dt,previous_velocity)
+		_pursue(b,dt,previous_velocity,sleeper)
 	elif b.mood.mode=="lazy" and b.prop<0:
 		b.goal_y=b.floor_y
 		b.vx=move_toward(b.vx,0.,320.*dt)
@@ -2776,6 +2842,7 @@ func _pose(b: Buddy) -> void:
 	var dx := 0.0
 	b.sleep = false
 	b.lid = 0.0
+	b.tint=Color.WHITE
 	b.mirror = false
 	b.icon = ""
 	b.zoom = 1.0
@@ -3123,6 +3190,7 @@ func _draw() -> void:
 			_draw_seated(guest)
 			_draw_prop(seat,true)
 	# Passers walk in front of everyone using furniture.
+	social.backdrop(self)
 	for guest in _buddies:
 		if guest!=_held and guest.use_time>0. and _seat_index(guest)<0:
 			_draw_actor(guest)
@@ -3131,6 +3199,7 @@ func _draw() -> void:
 			_draw_actor(b)
 	for b in social.front:
 		if not social.hidden.has(b):_draw_actor(b)
+	social.draw(self)
 	if _held != null:
 		_draw_actor(_held)
 	for v in _puffs:
@@ -3143,10 +3212,12 @@ func _draw() -> void:
 	for b in _buddies:
 		if b.message_time > 0.0 and b != _held and not social.hidden.has(b):
 			_bubble(b.message, b.center.x, b.box.position.y - 7)
-	if _dragging and _held != null and _held.id!=18 and nursery_box.has_area():
+	if _dragging and _held != null and nursery_box.has_area():
 		var hot:=nursery_box.has_point(get_local_mouse_position())
 		var label:=("Set source" if _english else "松开设为原稿") if hot else ("Drop here" if _english else "拖到这里复印")
-		if partner_id>=0:
+		if _held.id==18:
+			label="Drop to clone" if _english else "松开原样复印"
+		elif partner_id>=0:
 			var slot:="B" if drop_slot==1 else "A"
 			label=(("Set parent " if _english else "松开设为亲本 ") if hot else ("Parent " if _english else "放入亲本 "))+slot
 		draw_arc(nursery_box.get_center(),32.,0.,TAU,80,MINT if hot else MAPLE,3.,true)
@@ -3260,7 +3331,7 @@ func _draw_actor(b: Buddy) -> void:
 	if b.lid>0.0 and b.frame==_tex[b.id] and tint.r>0.9:
 		tint=Color(0.2,b.id/255.0,b.lid,tint.a)
 	_focus_motes(b,size)
-	if b.id in [14, 17] and not _quiet:
+	if b.id in [14, 17] and not _quiet and social.active.get(b,{}).get("kind","")!="charge":
 		var offset := Vector2(-size.x * 0.51, -size.y * 0.22)
 		_star(b.center + offset, 3.0 + 1.8 * sin(t * 3), MAPLE)
 		_star(b.center - offset, 4.0 - 1.8 * sin(t * 3), PAPER)
@@ -3272,7 +3343,7 @@ func _draw_actor(b: Buddy) -> void:
 			draw_set_transform(b.center + Vector2(dir * 21, 0), b.lean, orientation)
 			draw_texture_rect(_tex[b.id], local, false, Color(0.,1.,1.,.47))
 	draw_set_transform(b.center, b.lean, orientation)
-	draw_texture_rect(frame, local, false, tint)
+	draw_texture_rect(frame, local, false, tint if b.tint==Color.WHITE else b.tint)
 	draw_set_transform(Vector2.ZERO)
 	if b.mood.mode!="calm" and b.mood.shown==b.mood.mode and not _quiet and b!=_held and b not in _actors and b.prop<0 and b.message_time<=0.:
 		_mood_accents(b)

@@ -3,6 +3,21 @@ extends RefCounted
 const Duets = preload("res://scripts/duets.gd")
 const Chase = preload("res://scripts/chase.gd")
 const Meals = preload("res://scripts/meals.gd")
+const Heaven = preload("res://scripts/heaven.gd")
+const Whale = preload("res://scripts/whale.gd")
+const CatPlay = preload("res://scripts/catplay.gd")
+const OddPairs = preload("res://scripts/oddpairs.gd")
+const Pile = preload("res://scripts/pile.gd")
+const Groups = preload("res://scripts/groups.gd")
+const Reactions = preload("res://scripts/reactions.gd")
+const Rules = preload("res://scripts/encounter_rules.gd")
+const ACTS := {
+	"rain":Heaven,"lift":Heaven,"charge":Heaven,
+	"online":Whale,"fountain":Whale,"loading":Whale,
+	"swat":CatPlay,"slap":CatPlay,"quantum":OddPairs,"toilet":OddPairs,"fake":OddPairs,
+	"stack":Pile,"bounce":Pile,"sofa":Pile,"loaf":Groups,"nursery":Groups,"foodchain":Groups,
+	"stare":Reactions,"caught":Reactions,"purify":Reactions,"glance":Reactions,"crack":Reactions,"duel":Reactions,
+}
 const TITLES := {
 	"snack":["很稳定，能吃","Stable diet"], "gold":["这口太硬了","Solid gold"],
 	"gulp":["生吞奶蛋","Egg gulp"], "nest":["孵了个寂寞","Empty nest"],
@@ -11,21 +26,43 @@ const TITLES := {
 	"bowling":["奶豆保龄球","Bean bowling"], "spring":["很稳定的弹簧","Spring loaded"],
 	"gild":["点屎成金","Midas touch"], "oracle":["信号不太好","Poor reception"],
 	"crow":["贴耳叫早","Wake-up call"], "parade":["奶神出巡","Divine parade"],
-	"buffet":["两狗一屎","Table for two"], "chain":["都在追谁？","Hot pursuit"]
+	"buffet":["两狗一屎","Table for two"], "chain":["都在追谁？","Hot pursuit"],
+	"swat":["猫的天性","A little push"], "slap":["上去就是一巴掌","Paws out"],
+	"quantum":["量子纠缠","Entangled beans"], "toilet":["移动厕所","A moving target"],
+	"fake":["假的！","Fool's gold!"], "rain":["人工降雨","Cloud seeding"],
+	"lift":["禁止升天","Excess baggage"], "charge":["充电宝","Power bank"],
+	"loading":["加载中","Loading…"], "stare":["你看什么","Staring contest"],
+	"online":["服务器恢复正常","Back online"], "fountain":["鲸鱼喷泉","Whale fountain"],
+	"nursery":["奶鸡幼儿园","Daycare parade"], "foodchain":["奶家食物链","Food chain"],
+	"loaf":["集体摆烂","Group nap"], "stack":["叠叠乐","Stack attack"],
+	"bounce":["奶屎蹦床大赛","Trampoline cup"], "sofa":["人肉沙发","Living sofa"],
+	"glance":["群体惊鸿一瞥","All eyes on you"], "caught":["摸鱼被抓","Caught scrolling"],
+	"duel":["谁先动谁先输","Don't flinch"], "crack":["笑场","Broke character"],
+	"purify":["神的偏爱","Divine favor"], "giggles":["笑声污染","Contagious laughter"],
+	"relay":["起床气接力","Rude awakening"]
 }
 # First two IDs define the order of the actors independent of drag direction.
 const PAIRS := {
 	"snack":[5,7], "gold":[5,17], "gulp":[0,2], "nest":[9,2],
 	"hunt":[11,3], "carry":[3,6], "copy":[0,1], "twins":[1,1],
 	"bowling":[2,6], "spring":[16,7], "gild":[15,7], "oracle":[14,0],
-	"crow":[9,13], "parade":[14,15]
+	"crow":[9,13], "parade":[14,15],
+	"quantum":[6,6], "toilet":[9,7], "fake":[3,17], "swat":[11,2], "slap":[11,5],
+	"rain":[18,7], "lift":[15,0], "loading":[0,18], "stare":[0,0]
 }
 # Total seconds and the photo / first discovery cue.
 const TIMING := {
 	"snack":[5.35,1.87], "gold":[3.85,1.89], "gulp":[4.95,1.83], "nest":[4.9,2.70],
 	"hunt":[5.2,2.33], "carry":[5.1,2.75], "chain":[6.4,3.40], "buffet":[4.,1.68],
 	"copy":[5.6,3.55], "twins":[3.5,1.72], "bowling":[3.,1.04], "spring":[3.2,1.34],
-	"gild":[4.8,2.36], "oracle":[5.2,3.6], "crow":[3.8,1.51], "parade":[6.,3.45]
+	"gild":[4.8,2.36], "oracle":[5.2,3.6], "crow":[3.8,1.51], "parade":[6.,3.45],
+	"quantum":[5.1,2.92],"toilet":[5.6,2.64],"fake":[4.8,2.26],
+	"rain":[5.1,2.86],"lift":[4.6,2.50],"charge":[5.4,3.12],
+	"swat":[5.4,3.94],"slap":[5.9,3.64],"fountain":[4.7,2.16],"online":[5.9,4.1],
+	"loading":[5.5,3.79],"nursery":[7.4,4.02],"foodchain":[7.3,5.15],"loaf":[5.75,3.41],
+	"stack":[5.6,2.04],"bounce":[6.65,4.68],"sofa":[5.8,3.08],
+	"stare":[6.4,4.87],"glance":[4.15,1.68],"caught":[2.8,.26],"duel":[4.22,2.39],
+	"crack":[4.8,3.57],"purify":[4.36,2.32]
 }
 var enabled := false
 var events:Array[Dictionary] = []
@@ -35,6 +72,7 @@ var hidden := {}
 var _until := {}
 var _scan := 6.
 var _pairs := {}
+var rules:=Rules.new()
 
 func _init() -> void:
 	for name in PAIRS:
@@ -72,7 +110,18 @@ func drop(s, b, pos:Vector2) -> bool:
 	return false
 
 func start(s,a,b,manual:=true) -> bool:
-	if not enabled or s._quiet or s._scene>=0 or a==b or events.size()>=(3 if s._roam else 1):return false
+	if not enabled or s._quiet or s._scene>=0 or a==b:return false
+	if manual and a.id in [7,17] and active.has(b) and active[b].kind=="stack":
+		var stack:Dictionary=active[b]
+		if stack.cast.size()>=5 or stack.get("crashed",false) or not _eligible(s,a,true):return false
+		stack.cast.append(a)
+		_attach(s,a,stack)
+		Pile.added(s,stack)
+		return true
+	if events.size()>=(3 if s._roam else 1):return false
+	var idea:=rules.choose(s,a,b,manual)
+	if not idea.is_empty():
+		return begin(s,idea[0],idea[1],manual)
 	if a not in s._buddies or b not in s._buddies or not _eligible(s,a,manual) or not _eligible(s,b,manual):return false
 	var kind:String=_pairs.get(a.id*100+b.id,"")
 	if kind.is_empty():return false
@@ -95,39 +144,59 @@ func start(s,a,b,manual:=true) -> bool:
 			_extra(s,cast,-1,cast.back(),157.)
 			_extra(s,cast,7,cast.back(),154.)
 	if not manual and _until.get(kind,0.)>s._clock:return false
-	var side:=1 if cast[1].x>=cast[0].x else -1
-	if absf(cast[1].x-cast[0].x)<6.:side=1 if cast[0].x<s._right*.5 else -1
+	var started:=begin(s,kind,cast,manual)
+	if started:_until[base]=_until[kind]
+	return started
+
+func begin(s,kind:String,cast:Array,manual:bool) -> bool:
+	if not enabled or s._quiet or s._scene>=0 or cast.is_empty() or not TIMING.has(kind):return false
+	if events.size()>=(3 if s._roam else 1) or (not manual and _until.get(kind,0.)>s._clock):return false
+	for b in cast:
+		if b not in s._buddies or b==s._held or active.has(b) or b.prop>=0 or b.use_time>0.:return false
+		if b.laugh_time>=0. and kind!="crack":return false
+	var side:int=cast[0].direction
+	if cast.size()>1:
+		side=1 if cast[1].x>=cast[0].x else -1
+		if absf(cast[1].x-cast[0].x)<6.:side=1 if cast[0].x<s._right*.5 else -1
 	var e:={"kind":kind,"cast":cast,"age":0.,"dir":side,"duration":TIMING[kind][0],
 		"shot":TIMING[kind][1],"snapped":false,"watched":false}
 	events.append(e)
-	for pet in cast:
-		active[pet]=e
-		s._reset_pose(pet)
-		if pet.mood.mode=="lazy":s._wake(pet)
-		pet.previous_x=pet.x
-		pet.motion=0.
-		pet.vx=0.
-		pet.pace_y=0.
-		pet.drift_y=0.
-		pet.target=pet.x
-		pet.goal_y=pet.floor_y
-		pet.roll=0.
-		pet.angle=0.
-		pet.spin=0.
-		pet.reaction=0.
-		pet.activity=0
-		pet.message_time=0.
+	for pet in cast:_attach(s,pet,e)
 	if kind in ["snack","gold","gulp","buffet","carry","chain"]:front[cast[1]]=true
 	if kind=="nest":front[cast[0]]=true
 	_until[kind]=s._clock+s._rng.randf_range(45.,90.)
-	_until[base]=_until[kind]
+	if kind in ["charge","parade"]:
+		rules.charge_next=kind=="parade"
+		_until["parade"]=_until[kind]
+		_until["charge"]=_until[kind]
+	if kind=="purify":_until[kind]=s._clock+13.
+	if kind=="online":_until[kind]=s._clock+s._rng.randf_range(40.,76.)
 	return true
+
+func _attach(s,pet,e:Dictionary) -> void:
+	active[pet]=e
+	s._reset_pose(pet)
+	if pet.mood.mode=="lazy" and e.kind not in ["loaf","sofa"]:s._wake(pet)
+	pet.previous_x=pet.x
+	pet.motion=0.
+	pet.vx=0.
+	pet.pace_y=0.
+	pet.drift_y=0.
+	pet.target=pet.x
+	pet.goal_y=pet.floor_y
+	pet.roll=0.
+	pet.angle=0.
+	pet.spin=0.
+	pet.reaction=0.
+	pet.activity=0
+	pet.message_time=0.
 
 func _nearby(s) -> void:
 	# One roll on approach, not one per simulation step. Cooldowns use only
 	# numbers, so retired buddies aren't kept alive in a long desktop session.
 	for key in _until.keys():
 		if _until[key]<=s._clock:_until.erase(key)
+	if rules.special(s):return
 	var pool: Array=[]
 	for b in s._buddies:
 		if _eligible(s,b,false):pool.append(b)
@@ -136,7 +205,8 @@ func _nearby(s) -> void:
 		for j in range(i+1,pool.size()):
 			var b=pool[j]
 			var kind:String=_pairs.get(a.id*100+b.id,"")
-			if kind.is_empty() or _until.has(kind):continue
+			if kind.is_empty() and not rules.potential(s,a,b):continue
+			if _until.has(kind):continue
 			if s._gap(a,b)>(a.size.x+b.size.x)*.5+58.:continue
 			var pair:=Vector2i(mini(a.get_instance_id(),b.get_instance_id()) & 0x7fffffff,maxi(a.get_instance_id(),b.get_instance_id()) & 0x7fffffff)
 			if _until.has(pair):continue
@@ -175,10 +245,10 @@ func tick(s,dt:float) -> void:
 			if b.motion<=0.:
 				b.vx=0.
 				b.pace_y=0.
-		match e.kind:
-			"snack","gold","gulp","buffet","nest":Meals.tick(s,e,dt)
-			"hunt","carry","chain":Chase.tick(s,e,dt)
-			_:Duets.tick(s,e,dt)
+		if ACTS.has(e.kind):ACTS[e.kind].tick(s,e,dt)
+		elif e.kind in ["snack","gold","gulp","buffet","nest"]:Meals.tick(s,e,dt)
+		elif e.kind in ["hunt","carry","chain"]:Chase.tick(s,e,dt)
+		else:Duets.tick(s,e,dt)
 		if not e.watched and e.age>=e.shot-.32:
 			e.watched=true
 			_watch(s,e)
@@ -190,10 +260,24 @@ func tick(s,dt:float) -> void:
 
 func pose(s,b) -> void:
 	var e:Dictionary=active[b]
+	# A player can release a sprite between physics steps, before its
+	# choreography has had a chance to measure the stage and the cast.
+	if e.age<=0.:return
+	if ACTS.has(e.kind):
+		ACTS[e.kind].pose(s,e,b)
+		return
 	match e.kind:
 		"snack","gold","gulp","buffet","nest":Meals.pose(s,e,b)
 		"hunt","carry","chain":Chase.pose(s,e,b)
 		_:Duets.pose(s,e,b)
+
+func backdrop(s) -> void:
+	for e in events:
+		if e.age>0. and e.kind=="charge":Heaven.backdrop(s,e)
+
+func draw(s) -> void:
+	for e in events:
+		if e.age>0. and ACTS.has(e.kind):ACTS[e.kind].draw(s,e)
 
 func move(s,b,x:float,floor_y:float,speed:float,dt:float) -> void:
 	if b.motion>0. or dt<=0.:return
@@ -234,12 +318,13 @@ func _finish(s,e:Dictionary,completed:bool) -> void:
 		if b.motion<=0.:
 			b.vx=0.
 			b.pace_y=0.
-		if completed and b==e.cast[1] and e.kind in ["snack","nest","gulp","carry","chain","buffet"] and b.mood.mode=="calm":
+		if completed and e.kind in ["snack","nest","gulp","carry","chain","buffet"] and b==e.cast[1] and b.mood.mode=="calm":
 			match b.trait_id:
 				s.Temper.Trait.CHEERFUL:b.mood.set_mode("happy",16.,false)
 				s.Temper.Trait.HOTHEADED:b.mood.set_mode("angry",9.,false)
 				s.Temper.Trait.SLEEPY:b.mood.set_mode("lazy",19.,false)
-		s._pose(b)
+		if b.laugh_time>=0.:s._laugh_pose(b)
+		else:s._pose(b)
 
 func cancel(s,b) -> void:
 	if active.has(b):_finish(s,active[b],false)
@@ -249,5 +334,6 @@ func cancel_all(s) -> void:
 
 func reset(s) -> void:
 	cancel_all(s)
+	rules=Rules.new()
 	_scan=6.
 	_until.clear()

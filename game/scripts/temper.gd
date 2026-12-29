@@ -13,10 +13,12 @@ var quiet_time := 0.0
 var toss_window := 0.0
 var can_share := false
 var cheer_attempts := {}
+var laugh_chain:Array=[]
 var skip_time := 0.0
 var skip_twice := false
 
 func set_mode(next:String, duration:float=-1., first_hand:=true) -> void:
+	laugh_chain=[]
 	if next!="happy":cheer_attempts.clear()
 	mode = next
 	remaining = float(DURATION[mode]) if duration < 0. else duration

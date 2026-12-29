@@ -1,5 +1,5 @@
 Milkyfrog   /   Please Don't Photocopy Milkyfrog
-Windows x64, version 1.9.1
+Windows x64, version 1.9.2 · Local development build
 
 Extract the entire archive and open Milkyfrog.exe. Keep MilkyDesk.exe beside it for click-through in empty areas, the system tray and the startup shortcut. No installation or internet connection is needed. Choose EN at the bottom of the sidebar for English.
 
@@ -11,7 +11,7 @@ Hover over the portrait ring on the right to check the time left. Click it to op
 
 Choose Try a new pair to look for a new species. Recipes lists 20 pairings across 14 species. Unlisted pairs produce a copy of either parent. Choose Clone for an exact copy.
 
-Collect all 14 species to welcome deepmilk, including on existing saves. This unique whale can join your desk and learn traits but cannot breed or be cloned. Try clicking it when happy.
+Collect all 14 species to receive your first deepmilk, including on existing saves. To make another, drag deepmilk onto the progress ring or select it in Family and choose Clone. It cannot breed with other species. Try clicking it when happy.
 
 Choose Settings → Update game to check GitHub for a newer official release. Only this button needs internet access. Keep the game in a writable folder. If the download stalls or fails, the game tries a mirror. It checks the file size and SHA-256 against GitHub's records before saving and restarting. If the update fails, check the message in Settings and choose Retry update.
 
@@ -24,6 +24,8 @@ You start with 35 coins and earn one per minute, plus 20 for a discovery or 32 f
 Family and furniture
 
 In Family, click a portrait to see details. Click it again to add a pet, or right-click to recall one. Each copy you collect lets you place one more of that species. Both starters count. You can bring recalled pets back at any time.
+
+Version 1.9.2 adds 25 encounters for a total of 41. Bring two Milky Beans together, or click Milkyfrog while it's scrolling on its phone. Traits, moods and nearby pets can change what happens next.
 
 Some pets put on a little show when they meet. To try it yourself, drag one pet onto another away from furniture and gently let go. Try Milky Pup with Milky Poo, then add a second pup. Even a pet that gets swallowed comes back. Each new encounter earns 10 coins.
 
