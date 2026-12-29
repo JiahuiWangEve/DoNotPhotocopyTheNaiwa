@@ -662,13 +662,22 @@ func _stop_replay() -> void:
 	album_replay=null
 	queue_redraw()
 
-func _replay_encounter() -> void:
-	if not show_panel or page!=4 or not _can_replay_encounter():return
+func _replay_photo() -> void:
+	if not show_panel or page!=4:return
+	var story_id:=_album_story()
+	if story_id<0 and not _can_replay_encounter():
+		toast(tx("请选择互动或小剧场照片","Pick an encounter or skit photo."))
+		return
 	var item:Dictionary=cfg.album[album_index]
 	var player:=AlbumReplay.new()
 	add_child(player)
 	player.position=Vector2(panel_x,panel_y)+ALBUM_FRAME.position
-	if not player.play(stage,item.encounter,item.actors,str(item.get("ending",""))):
+	var started:bool
+	if story_id>=0:
+		started=player.play_story(stage,story_id,item.actors)
+	else:
+		started=player.play(stage,item.encounter,item.actors,str(item.get("ending","")))
+	if not started:
 		player.queue_free()
 		toast(tx("无法重演这张照片","Replay unavailable"))
 		return
@@ -940,7 +949,7 @@ func _activate(id:String,shift:=false):
 	if not d.focus_owned and (id in ["watch","start","break","stop","skip","pause","auto_next","overtime","quiet"] or id.left(-1) in ["focus_min","short_min","long_min"]):
 		_goto(1)
 		return
-	if not d.album_owned and id in ["shot","shoot","folder","copy","prev","next","story","replay"]:
+	if not d.album_owned and id in ["shot","shoot","folder","copy","prev","next","replay"]:
 		_goto(4)
 		return
 	if id=="update":
@@ -1155,17 +1164,11 @@ func _activate(id:String,shift:=false):
 				if cfg.album.size()>0:
 					album_index=posmod(album_index+(1 if id=="next" else -1),cfg.album.size())
 					_load_photo()
-			"story","replay":
+			"replay":
 				if d.phase in ["focus","extra"] and cfg.quiet and not d.paused:
 					toast(tx("请先退出安静专注","Leave quiet focus first."))
-				elif id=="story":
-					_stop_replay()
-					stage.play_story()
 				elif album_replay:_stop_replay()
-				elif _can_replay_encounter():_replay_encounter()
-				elif _album_story()>=0:
-					stage.replay(_album_story())
-				else: toast(tx("请选择互动或小剧场照片","Pick an encounter or skit photo."))
+				else:_replay_photo()
 			"exit":_finish()
 	queue_redraw()
 	if not testing and not shutting_down: model.save()

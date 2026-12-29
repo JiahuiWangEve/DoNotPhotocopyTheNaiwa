@@ -20,10 +20,12 @@ const MORE:=[
 var ended:=0
 var coverage:={}
 var count:=0
+var stories:=0
 var baseline:Array=[]
 
 func _state() -> Array:
 	var state:=[s._buddies.duplicate(),s._clock,s._rng.state,s._scene,s._actors.duplicate(),
+		s._age,s._marks.duplicate(),s._shuffle.duplicate(),s._next_story,s.last_story,s._captured,
 		s._furniture.duplicate(),s._prop_boxes.duplicate(),s.social._until.duplicate(),
 		s._held,s._quiet,s._roam,s.social.enabled,s._puffs.size(),s._width,s._height]
 	for actor in s._buddies:
@@ -98,6 +100,85 @@ func _play(kind:String,ids:Array,ending:="") -> void:
 	count+=1
 	coverage[kind]=true
 
+func _story(index:int,ids:Array) -> void:
+	var replay=_player()
+	var label:String=s.ACTS[index][0]
+	var source:=ids.duplicate()
+	if not replay.play_story(s,index,ids):
+		_check(false,label+" refused recorded cast "+str(ids))
+		replay.free()
+		return
+	replay.set_process(false)
+	var stage=replay.s
+	if stage==null or stage==s:
+		_check(false,label+" missing private stage")
+		replay.free()
+		return
+	_check(stage.silent and not stage.is_processing_input(),label+" handles live input or sound")
+	var frames:=0
+	var spoke:=false
+	var checked_cast:=false
+	var left:=false
+	var right:=false
+	while ended==0 and frames<300:
+		replay._process(DT)
+		frames+=1
+		if ended!=0:break
+		if stage._actors.is_empty():continue
+		var lead=stage._actors[0]
+		if lead.message_time>0. and lead.message==s.ACTS[index][2]:spoke=true
+		if index==2:
+			left=left or lead.lean<-.05
+			right=right or lead.lean>.05
+		if not checked_cast and stage._age>=2.51:
+			checked_cast=true
+			_check(stage._scene==index and stage._actors.size()==source.size(),label+" wrong skit or cast size")
+			var seen:=[]
+			for i in stage._actors.size():
+				var actor=stage._actors[i]
+				_check(i<source.size() and actor.id==int(source[i]),label+" randomized order")
+				_check(actor not in seen and actor not in s._buddies,label+" reused an actor")
+				seen.append(actor)
+				var body:Rect2=stage.transform*actor.box
+				_check(body.has_area() and Rect2(Vector2.ZERO,Replay.WINDOW).grow(.01).encloses(body),label+" actor outside album")
+			_check(_state()==baseline and rewards.is_empty(),label+" changed live session mid-playback")
+	_check(checked_cast and spoke,label+" missing actors or speech cue")
+	if index==2:_check(left and right,label+" never swung both ways")
+	_check(frames*DT>=5.15 and ended==1,label+" ended early or timed out at frame "+str(frames))
+	replay._process(DT)
+	_check(ended==1,label+" repeated completion")
+	replay.free()
+	_check(ids==source and _state()==baseline and rewards.is_empty(),label+" changed photo or live session")
+	stories+=1
+
+func _stories() -> void:
+	# These members are absent from the live cast. Each copy must be
+	# reconstructed in the order saved, including duplicate species.
+	for index in s.ACTS.size():
+		var ids:=[6,1,6]
+		if index==0:ids=[6,1,6,13,17,3,11,16,2,14,15]
+		elif index in [1,7,8,9,14]:ids=[13]
+		elif index in [6,10,16,18]:ids=[6,6]
+		_story(index,ids)
+	_check(stories==s.ACTS.size(),"missing skit replays")
+	var old:Dictionary=JSON.parse_string('{"story":2,"actors":[6,1,6]}')
+	_story(int(old.story),old.actors)
+	# Previously retired species still have artwork. They can appear in old
+	# photos but should never be added back to the player's active roster.
+	_story(2,[4,8,10])
+	var crowd:Array=[]
+	for slot in s.MAX_ROAM_CAST:crowd.append(slot%s._tex.size())
+	_story(0,crowd)
+	for index in [-1,s.ACTS.size()]:
+		var replay=_player()
+		_check(not replay.play_story(s,index,[6,1,6]),"invalid story index accepted")
+		replay.free()
+	for invalid in [[],[1.5],["3"],[-1],[s._tex.size()],crowd+[1]]:
+		var replay=_player()
+		_check(not replay.play_story(s,2,invalid),"invalid recorded cast accepted")
+		replay.free()
+	_check(_state()==baseline and rewards.is_empty(),"invalid story changed live session")
+
 func _run() -> void:
 	s=load("res://scripts/stage.gd").new()
 	root.add_child(s)
@@ -108,6 +189,7 @@ func _run() -> void:
 	s.setup(atlas.pets,atlas.props,atlas.printer,ThemeDB.fallback_font)
 	s.silent=true
 	s.encounter.connect(_on_encounter)
+	s.story.connect(_on_encounter)
 	await process_frame
 	var pets:=_arrange([5,7,0,9],false,[6,11])
 	_check(s.social.start(s,pets[0],pets[1]),"live act failed")
@@ -127,7 +209,8 @@ func _run() -> void:
 	for repeat in 2:_play(old.encounter,old.actors)
 	for kind in Social.TITLES:_check(kind in coverage,"unplayed "+kind)
 	_check(coverage.size()==Social.TITLES.size(),"unexpected playback title")
+	_stories()
 	_step()
 	_check(s.social.events.size()==1 and s.social.events[0].age>DT,"live act failed to resume")
-	print("REPLAY TEST: ",coverage.size()," encounters, ",count," performances, ",failures," failures")
+	print("REPLAY TEST: ",coverage.size()," encounters, ",count," performances, ",s.ACTS.size()," skits, ",stories," skit performances, ",failures," failures")
 	quit(1 if failures else 0)

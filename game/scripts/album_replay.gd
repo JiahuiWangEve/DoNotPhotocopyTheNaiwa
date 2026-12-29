@@ -32,9 +32,18 @@ var _center:=Vector2.ZERO
 var _zoom:=0.
 
 func play(live,kind:String,ids:Array,ending:String="") -> bool:
-	if not is_instance_valid(live) or ids.is_empty():return false
 	_setup=load("res://scripts/replay_setup.gd")
 	if not _setup or not _setup.supported(kind,ids):return false
+	return _play(live,kind,ids,ending,-1)
+
+func play_story(live,index:int,ids:Array) -> bool:
+	if index<0 or index>=Stage.ACTS.size() or ids.is_empty() or ids.size()>Stage.MAX_ROAM_CAST:return false
+	for id in ids:
+		if not (id is int or id is float) or int(id)!=id:return false
+	return _play(live,"skit",ids,"",index)
+
+func _play(live,kind:String,ids:Array,ending:String,story:int) -> bool:
+	if not is_instance_valid(live):return false
 	var actors:=ids.duplicate()
 	if kind=="flop" and actors.size()==1:actors.append(9)
 	for id in actors:
@@ -67,7 +76,7 @@ func play(live,kind:String,ids:Array,ending:String="") -> bool:
 	s._font=live._font if live._font else ThemeDB.fallback_font
 	s._ready_for_stage=true
 	s.silent=true
-	s.social.enabled=true
+	s.social.enabled=story<0
 	s.social._scan=INF
 	s._next_story=INF
 	s._rng.seed=24680
@@ -76,25 +85,34 @@ func play(live,kind:String,ids:Array,ending:String="") -> bool:
 	var height:=260 if kind in ["march","storm","pileup"] else 360
 	# One lane per hopper, so their faces don't overlap on the starting line.
 	if kind=="jailbreak":height=clampi(215+32*(actors.size()-1),280,360)
-	s.configure(700 if roam else 806,height if roam else 245,"en" if live._english else "zh",false,false,0,0.,roam)
+	# Full-cast jumps can have up to 30 members. Keep separate rows and
+	# reserve enough space to land without pushing the neighbours away.
+	var rows:=ceili(actors.size()/10.) if story>=0 else 1
+	var columns:=ceili(float(actors.size())/rows)
+	var width:=maxi(700,columns*112) if story>=0 else 700
+	if rows>1:height=250+135*(rows-1)
+	s.configure(width if roam else width+106,height if roam else 245,"en" if live._english else "zh",false,false,0,0.,roam)
 	s.sync_cast(actors,[prop] if prop>=0 else [])
 	if prop>=0:s._prop_boxes[0]=Rect2(286.,s._ground-128.*.955,128.,128.)
 	var pets:Array=s._buddies.duplicate()
-	var spacing:=minf(98.,590./maxi(1,pets.size()-1))
+	var spacing:=112. if story>=0 else minf(98.,590./maxi(1,pets.size()-1))
 	for i in pets.size():
 		var b=pets[i]
-		b.x=350.+spacing*(i-(pets.size()-1)*.5)
+		var row:=floori(float(i)/columns)
+		var count:=mini(columns,pets.size()-row*columns)
+		b.x=width*.5+spacing*(i%columns-(count-1)*.5)
 		b.previous_x=b.x
 		b.target=b.x
 		b.home=b.x
 		if roam:
-			b.floor_y=245.
+			b.floor_y=245.+row*135.
 			b.goal_y=b.floor_y
 		b.wait=INF
 		b.next_idle=INF
 		b.bless_in=INF
 		s._pose(b)
-	if pets.size()!=actors.size() or not _setup.start(s,kind,pets,ending):
+	if story>=0:s.replay(story,true)
+	if pets.size()!=actors.size() or (story<0 and not _setup.start(s,kind,pets,ending)):
 		s.free()
 		s=null
 		return false
@@ -113,7 +131,8 @@ func _process(delta:float) -> void:
 	var steps:=ceili(elapsed*30.)
 	for i in steps:
 		_advance(elapsed/steps)
-		if s.social.events.is_empty() and not s.has_meta("sequence_live"):
+		var done:bool=s._scene<0 if _kind=="skit" else s.social.events.is_empty() and not s.has_meta("sequence_live")
+		if done:
 			_running=false
 			set_process(false)
 			finished.emit()
@@ -122,7 +141,8 @@ func _process(delta:float) -> void:
 
 func _advance(dt:float) -> void:
 	s._clock+=dt
-	_setup.tick(s,dt)
+	if _kind=="skit":s._advance_scene(dt)
+	else:_setup.tick(s,dt)
 	s._update_moods(dt)
 	var steps:int=s._contact_steps(dt)
 	for i in steps:s._simulate(dt/steps,dt/steps)
@@ -163,6 +183,7 @@ func _field_height() -> float:
 	var t:float=s._clock
 	# Start widening the field just before a sudden scatter or high jump.
 	match _kind:
+		"skit":return 201. if s._scene in [0,7,10,15] else 148.
 		"stack":return minf(254.,s._buddies.size()*71.+12.)
 		"jailbreak":return s._height-70.
 		"storm":return lerpf(high,259.,smoothstep(4.,4.63,t))

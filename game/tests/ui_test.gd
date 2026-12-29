@@ -564,9 +564,11 @@ func _run():
 	snap("Reset-EN")
 	await click("reset_cancel")
 	await click("pg4")
-	await click("story")
 	await settle()
-	check(game.stage._scene>=0,"play")
+	check(not game.hits.has("story"),"album has no random skit button")
+	game.stage._next_story=0.
+	game.stage._advance_scene(.05)
+	check(game.stage._scene>=0,"automatic skits still play")
 	await click("pg6")
 	await click("debug_reset")
 	await click("reset_confirm")

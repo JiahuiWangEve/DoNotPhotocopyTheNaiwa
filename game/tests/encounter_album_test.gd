@@ -122,6 +122,7 @@ func _playback(game):
 	var before:int=game.d.coins
 	var n:int=game.cfg.album.size()
 	check(game.hits.has("replay") and game.cfg.album[0].encounter=="fetch","replay offered for saved encounter")
+	check(not game.hits.has("story"),"only the recorded performance is offered")
 	game._activate("replay")
 	var player=game.album_replay
 	check(player!=null,"create embedded player")
@@ -159,6 +160,47 @@ func _playback(game):
 	game._goto(4)
 	game.album_index=0
 	game._load_photo()
+
+func _classic(game):
+	# Older automatic photos may predate close-ups, and contain JSON floats.
+	var item:Dictionary=game.cfg.album[game.album_index]
+	var original:Dictionary=item.duplicate(true)
+	var photo=game.album_texture
+	var scene:int=game.stage._scene
+	var cast:Array=game.stage._buddies.duplicate()
+	item.erase("closeup")
+	item.title="工间广播体操"
+	item.actors=[3.,11.,14.]
+	item.story=2.
+	game.note_time=0.
+	game._activate("replay")
+	var player=game.album_replay
+	check(player!=null,"classic plays inside the album")
+	if player!=null:
+		player.set_process(false)
+		for frame in 65:player._process(1./30.)
+		await _frames(3)
+		var actors:Array=player.s._actors
+		check(actors.size()==3 and actors[0].id==3 and actors[1].id==11 and actors[2].id==14,"classic keeps the recorded cast")
+		check(actors.size()==3 and actors[0].message=="左，右，左","aerobics cue")
+		check(game.stage._scene==scene and game.stage._buddies==cast,"classic doesn't take over the desktop")
+		check(game.hits.has("replay") and not game.hits.has("story"),"only Stop offered during playback")
+		var folder:=OS.get_environment("MILKYFROG_VERIFY")
+		if not folder.is_empty():
+			check(root.get_texture().get_image().save_png(folder.path_join("Milkyfrog-Classic.png"))==OK,"save classic preview")
+		game._activate("replay")
+		check(game.album_replay==null and game.album_texture==photo,"stop restores classic photo")
+	item.erase("story")
+	check(game._album_story()==2,"title-only skit in Chinese")
+	item.title="Desk aerobics"
+	check(game._album_story()==2,"title-only skit in English")
+	item.title="Desk snapshot"
+	item.actors=[]
+	game.queue_redraw()
+	await _frames(2)
+	check(game._album_story()==-1 and not game.hits.has("replay"),"manual snapshots stay static")
+	game.cfg.album[game.album_index]=original
+	game.queue_redraw()
 
 func _run():
 	var path:=ProjectSettings.globalize_path("res://tests/encounter-%d-%d"%[OS.get_process_id(),Time.get_ticks_usec()])
@@ -214,6 +256,7 @@ func _run():
 			check(item.actors==([5,17] if item.encounter=="gold" else [5,7]),"cast metadata retained")
 		else:
 			check(game._album_story()==2 and game.hits.has("replay"),"old skit replay still available")
+			await _classic(game)
 	game.cfg.mute=false
 	game.d.phase="focus"
 	game.stage.encounter.emit("gold",[5,17])

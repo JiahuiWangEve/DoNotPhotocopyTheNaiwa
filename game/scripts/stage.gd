@@ -1560,7 +1560,7 @@ func play_story() -> void:
 	replay(int(_shuffle.pop_back()))
 
 
-func replay(index: int) -> void:
+func replay(index: int, recorded_cast := false) -> void:
 	if index < 0 or index >= ACTS.size() or _buddies.is_empty() or _quiet:
 		return
 	social.cancel_all(self)
@@ -1575,6 +1575,12 @@ func replay(index: int) -> void:
 			if b == _held: continue
 			_actors.append(b)
 			_marks.append(b.x)
+		return
+	# An album stage contains only the original participants, in photo order.
+	# Don't choose a new lead or drop someone outside the desktop search radius.
+	if recorded_cast:
+		_actors.assign(_buddies)
+		_mark_actors()
 		return
 	var available: Array[Buddy] = []
 	for b in _buddies:
@@ -1594,6 +1600,10 @@ func replay(index: int) -> void:
 			break
 		_actors.append(b)
 	_actors.sort_custom(func(a: Buddy, b: Buddy) -> bool: return a.x < b.x)
+	_mark_actors()
+
+
+func _mark_actors() -> void:
 	for i in _actors.size():
 		var b := _actors[i]
 		b.activity = 0

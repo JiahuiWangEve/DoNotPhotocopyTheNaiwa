@@ -808,11 +808,15 @@ func _tools():
 	label(tx("挂机每分钟得 1 枚奶币。发现新成员得 %d 枚，重复成员得 %d 枚。","Earn 1 coin per minute, %d per discovery and %d per repeat.")%[model.FRESH_COINS,model.REPEAT_COINS],253,449,14,SOFT,565)
 
 func _album_story()->int:
-	if cfg.album.is_empty():return -1
+	if album_index<0 or album_index>=cfg.album.size():return -1
 	var item:Dictionary=cfg.album[album_index]
-	if item.has("encounter"):return -1
-	var story_id:=int(item.get("story",-1))
-	return story_id if story_id>=0 and story_id<stage.ACTS.size() else -1
+	if item.has("encounter") or not item.get("actors") is Array or item.actors.is_empty():return -1
+	var id=item.get("story",-1)
+	if (id is int or id is float) and int(id)==id and id>=0 and id<stage.ACTS.size():return int(id)
+	# An intact, localized title can identify a skit even without its number.
+	for i in stage.ACTS.size():
+		if item.get("title","") in [stage.ACTS[i][0],stage.ACTS[i][1]]:return i
+	return -1
 
 func _can_replay_encounter()->bool:
 	if album_index<0 or album_index>=cfg.album.size():return false
@@ -852,9 +856,7 @@ func _album():
 		if album_replay:btn("replay",Rect2(713,324,121,37),tx("停止","Stop"),SUN,INK,"pause")
 		else:btn("replay",Rect2(713,324,121,37),tx("重演","Replay"),WHITE,INK,"refresh")
 	rule(207,381,619)
-	label(tx("桌角小剧场","Desk theatre"),222,406,17,INK,288,false,true)
-	label(tx("自动留存首次互动和小剧场首演，保留最近 60 张。","Keep 60 photos, including first encounters and premieres."),223,442,13,SOFT,428)
-	btn("story",Rect2(663,404,153,46),tx("来演一场","Play a skit"),SUN,INK,"play")
+	label(tx("自动留存首次互动和小剧场首演，保留最近 60 张。","Keep 60 photos, including first encounters and premieres."),205,422,14,SOFT,625,true)
 
 func _update_hint()->String:
 	match update_status:

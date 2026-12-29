@@ -1,5 +1,5 @@
 Milkyfrog   /   Please Don't Photocopy Milkyfrog
-Windows x64, version 1.9.5
+Windows x64, version 1.9.6
 
 Extract the entire archive and open Milkyfrog.exe. Keep MilkyDesk.exe beside it for click-through in empty areas, the system tray and the startup shortcut. No installation or internet connection is needed. Choose EN at the bottom of the sidebar for English.
 
@@ -61,7 +61,7 @@ Open Shop and choose Tools to unlock Focus for 25 coins or Album for 40. Both un
 
 Focus defaults to 25 minutes of work, a 5-minute break and a 15-minute break every fourth session. Every five accumulated minutes of focus earn 2 coins and advance breeding by one minute. If breeding is paused, the extra time is saved until you resume. Choose automatic cycles or count up after focus. The clock disappears from the dock when the timer stops.
 
-Album keeps the latest 60 photos. Select an encounter photo and press Replay to watch the cast perform inside the frame. Stop or turn the page to end playback. Skits replay on the desktop. Manual snapshots are still images of the game. Quiet focus pauses performances.
+Album keeps the latest 60 photos. Select an encounter or skit and press Replay to watch the original cast perform inside the frame. Stop or turn the page to end playback. Manual snapshots are still images of the game. Quiet focus pauses performances.
 
 Saves and debugging
 
