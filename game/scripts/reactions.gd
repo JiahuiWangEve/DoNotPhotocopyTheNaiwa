@@ -63,14 +63,17 @@ static func tick(s,e:Dictionary,dt:float) -> void:
 				s.social.move(s,a,goal,s._floor_y(b),maxf(192.,s._gap(a,b)/maxf(.1,-u)),dt)
 			_face(e)
 			if Duets._cue(e,"resolve",e.travel+1.98):
-				if s._gap(a,b)<e.gap+50.:
+				var nearby:bool=s._gap(a,b)<e.gap+50.
+				if nearby:
 					b.mood.set_mode("calm" if e.heal else "angry", -1.,false)
-					if e.heal:
-						s._burst(b.center,s.MAPLE,6)
-						b.vy=105.
-					else:
+				if nearby and e.heal:
+					s._burst(b.center,s.MAPLE,6)
+					b.vy=105.
+					s._say(a,"消消气","Take it easy",1.6)
+				else:
+					if nearby:
 						s.social.launch(s,a,-e.dir*195.,112.)
-						s._say(a,"……","...",.93)
+					s._say(a,"劝不动","No luck",1.6)
 	if e.kind in ["crack","stare"]:
 		for pet in e.cast:
 			if pet.id in [0,5] and (pet.mood.mode=="happy" or pet.joy_laugh):s._sync_joy_laugh(pet)

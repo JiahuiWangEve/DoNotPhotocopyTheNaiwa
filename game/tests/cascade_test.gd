@@ -76,8 +76,43 @@ func _active_god():
 	_check(s._gap(actors[0],actors[2])<distance and actors[0].x<120.,"approach, no teleport")
 	for j in 200:
 		_step()
+		if e.snapped:break
+	_check(e.has("resolve") and actors[0].message_time>0. and rewards.size()==1 and rewards[0].kind=="purify","photograph the response after arrival")
+
+func _purify_pass(roam:bool,heal:bool):
+	var group:=_arrange([14,6,6,6,6,9],roam)
+	s.social._scan=100.
+	var god=group[0]
+	var target=group[-1]
+	for i in group.size():
+		var pet=group[i]
+		pet.x=82.+125.*i
+		pet.target=pet.x
+		s._pose(pet)
+	target.mood.set_mode("angry",18.)
+	_check(s.social.begin(s,"purify",[god,target],true),"begin purify through crowd")
+	if s.social.events.is_empty():return
+	_step()
+	var e=s.social.events[0]
+	e.heal=heal
+	var crossed:=false
+	for frame in 225:
 		if e.has("resolve"):break
-	_check(e.has("resolve") and rewards.size()==1 and rewards[0].kind=="purify","resolution after arrival")
+		_check(s._passing(god,group[1]) and s._passing(group[1],god),"pass in both directions")
+		_check(not s._passing(target,group[1]),"angry guest stays solid")
+		_step()
+		if s._alpha_contact(god,group[2]).x>0.:crossed=true
+	_check(crossed and e.has("resolve"),"passed through a body and reached the guest")
+	_check(god.message_time>0. and god.message==("消消气" if heal else "劝不动"),"purify response")
+	_check(target.mood.mode==("calm" if heal else "angry"),"purify result")
+	for i in range(1,5):
+		_check(group[i].impact_count==0 and absf(group[i].x-(82.+125.*i))<1.,"no bystander displaced")
+	_check(god.impact_count==0,"god never bounced during the approach")
+	if not heal:s.social.cancel(s,god)
+	for frame in 70:
+		_step()
+		if not s.social.active.has(god):break
+	_check(not s._passing(god,group[1]) and not s._purifying(god),"restore contacts after finish or cancel")
 
 func _manual_interactions():
 	for data in [["stack",7,17],["fountain",18,1],["slap",5,11],["swat",2,11],["lift",0,15],["fake",17,3],["quantum",6,6],["rain",7,18],["stare",0,0],["loading",18,0]]:
@@ -116,6 +151,9 @@ func _run():
 	_wake_race(false)
 	_wake_race(true)
 	_active_god()
+	for roam in [false,true]:
+		_purify_pass(roam,true)
+		_purify_pass(roam,false)
 	_manual_interactions()
 	print("CHAIN TEST: joy, waking, pursuit, manual placement and whale chorus, failures: ",failures)
 	quit(1 if failures else 0)

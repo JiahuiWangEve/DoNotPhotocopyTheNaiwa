@@ -18,7 +18,13 @@
 
 用奶币在商店解锁番茄钟和纪念册。开启「隐藏 UI」后收起菜单，角色和家具仍在桌面上，右键任意成员或双击托盘图标就能找回菜单。
 
-## [1.9.2](https://github.com/JiahuiWangEve/DoNotPhotocopyTheNaiwa/releases/tag/v1.9.2) · 桌面上又在闹什么？
+## [1.9.3](https://github.com/JiahuiWangEve/DoNotPhotocopyTheNaiwa/releases/tag/v1.9.3) · 纪念册里的特写
+
+纪念册会给正在互动的奶家人拍特写。已经收过全景照的互动，下次发生时会再拍一张。想把全家都拍进去，点「桌面快照」。
+
+奶神劝架时能从人群中穿过去。成功时冒出「消消气」，失败时说「劝不动」。普通性格的成员被撞也可能生气。奶猫抬爪的姿势也修好了。
+
+## [1.9.2](https://github.com/JiahuiWangEve/DoNotPhotocopyTheNaiwa/tree/v1.9.2) · 桌面上又在闹什么？
 
 桌面偶遇新增 25 种，共 41 种。让两只奶豆碰个面，或者趁奶蛙刷手机时点它一下。换个性格，多放几个邻居，同一对成员也可能演出不同的故事。
 

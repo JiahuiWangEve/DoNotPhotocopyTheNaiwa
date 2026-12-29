@@ -22,6 +22,57 @@ func _frames(count:int):
 		await process_frame
 		await RenderingServer.frame_post_draw
 
+func _closeup(game,kind:String,ids:Array,roam:bool):
+	var s=game.stage
+	s.reset_session()
+	s.social.enabled=true
+	s._rng.seed=24680
+	s.configure(3840 if roam else 864,2160 if roam else 200,"zh",false,false,0,.2,roam)
+	# Two nonparticipants of the exact same species, far from the real pair.
+	s.sync_cast(ids+ids,[8])
+	var cast:Array=s._buddies.slice(ids.size())
+	for i in s._buddies.size():
+		var b=s._buddies[i]
+		var guest:bool=i<ids.size()
+		b.x=80.+125.*i if guest else s._right-75.+105.*(i+1-ids.size()*2)
+		if roam:
+			b.floor_y=1900. if guest else 141.
+			b.goal_y=b.floor_y
+		b.target=b.x
+		b.previous_x=b.x
+		b.wait=60.
+		b.next_idle=60.
+		s._pose(b)
+	if kind=="purify":
+		cast[1].mood.set_mode("angry",20.)
+	s.social._scan=100.
+	check(s.social.begin(s,kind,cast,true),"staged "+kind)
+	if s.social.events.is_empty():return
+	var event:Dictionary=s.social.events[0]
+	for i in 170:
+		s._clock+=1./30.
+		s._update_moods(1./30.)
+		s._simulate(1./30.,1./30.)
+		if kind=="purify":event.heal=true
+		if event.snapped:break
+	check(event.snapped,"shutter fired "+kind)
+	await _frames(3)
+	check(game.cfg.album[0].get("encounter","")==kind,"photo saved "+kind)
+	var pic:=Image.load_from_file(game._photo_path())
+	if not pic:
+		check(false,"missing PNG")
+		return
+	var bounds:=pic.get_used_rect()
+	check(bounds.size.y>260 and bounds.size.x<1050,"close-up includes the participants without distant doubles "+kind)
+	check(Rect2i(Vector2i.ZERO,pic.get_size()).encloses(bounds.grow(5)),"clear margin around the action "+kind)
+	if kind=="purify":
+		check(cast[0].message=="消消气" and bounds.size.y>450,"bubble above screen edge retained")
+	var folder:=OS.get_environment("MILKYFROG_VERIFY")
+	if not folder.is_empty():
+		var file:="Milkyfrog-Album-%s.png"%{"purify":"God","slap":"Cat","stack":"Stack","fountain":"Fountain"}[kind]
+		check(pic.save_png(folder.path_join(file))==OK,"write preview")
+		print(file," ",pic.get_size())
+
 func _run():
 	var path:=ProjectSettings.globalize_path("res://tests/encounter-%d-%d"%[OS.get_process_id(),Time.get_ticks_usec()])
 	var album:=path.path_join("album")
@@ -48,11 +99,15 @@ func _run():
 	game.stage.encounter.emit("snack",[5,7])
 	check(game.d.coins==45 and game.cfg.album.is_empty() and not game.taking_shot,"reward before purchase, no camera")
 	check(game.model.unlock("album"),"buy album")
-	game.stage.encounter.emit("snack",[5,7])
-	game.stage.encounter.emit("gold",[5,17])
-	game.stage.encounter.emit("gold",[5,17])
+	game.stage.sync_cast([0,9,5,7,17],[])
+	var actors:Array=game.stage._buddies
+	game.stage.report_encounter("snack",[actors[2],actors[3]])
+	game.stage.report_encounter("gold",[actors[2],actors[4]])
+	game.stage.report_encounter("gold",[actors[2],actors[4]])
 	game.stage.last_story=2
+	game.stage._actors.assign(actors.slice(0,2))
 	game._story("skit",[0,9])
+	game.stage._actors.clear()
 	await _frames(12)
 	check(game.chimes.stream==null,"mute suppresses the gold bite")
 	check(game.d.coins==15 and game.d.encounters=={"snack":true,"gold":true},"pay each kind once and mark only saved photos")
@@ -80,6 +135,29 @@ func _run():
 	game.stage.encounter.emit("gold",[5,17])
 	check(game.chimes.stream==game.chimes._buffers.gold and game.chimes.stream!=null,"metal cue on repeated bite")
 	check(not game.taking_shot and game.d.coins==15,"repeated encounter has no additional photo or coins")
+	# A pre-closeup album gets one extra shot of the same event, on its
+	# next live performance. Its records, original PNGs and rewards survive.
+	for item in game.cfg.album:
+		check(item.get("closeup",false),"automatic shot marked as a close-up")
+		item.erase("closeup")
+	game.stage._actors.assign(actors.slice(0,2))
+	for cycle in 2:
+		game.stage.report_encounter("snack",[actors[2],actors[3]])
+		game._story("skit",[0,9])
+		await _frames(3)
+		check(game.cfg.album.size()==5 and game.cfg.stories==[2] and game.d.coins==15,"one close-up per legacy picture without extra rewards")
+	game.stage._actors.clear()
+	for file in names:check(FileAccess.file_exists(album.path_join(file)),"original photo still on disk")
+	game._fold()
+	await _closeup(game,"stack",[7,17,7],true)
+	await _closeup(game,"fountain",[18,1],true)
+	await _closeup(game,"slap",[11,5],false)
+	await _closeup(game,"purify",[14,0],true)
+	var folder:=OS.get_environment("MILKYFROG_VERIFY")
+	if not folder.is_empty():
+		game._goto(4)
+		await _frames(4)
+		check(root.get_texture().get_image().save_png(folder.path_join("Milkyfrog-Album-Page.png"))==OK,"album page preview")
 	game.model.debug_enabled=true
 	game._reset_save()
 	check(game.cfg.album.is_empty() and game.d.encounters.is_empty() and DirAccess.get_files_at(album).is_empty(),"reset removes previously saved encounter photos")

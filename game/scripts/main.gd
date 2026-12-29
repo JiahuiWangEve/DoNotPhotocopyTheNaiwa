@@ -21,6 +21,7 @@ var session_owner := false
 var testing := false
 var shutting_down := false
 var taking_shot := false
+var _pending_photos:={}
 var session_generation := 0
 var reward_notice := false
 var desk_width := 864
@@ -483,11 +484,23 @@ func _phase_changed(old:String):
 		toast(tx("专注完成！","Focus complete!"),4)
 	else: toast(tx("休息结束，奶蛙已经回到工位。","Break over. Everyone is back at work."),8)
 
+func _legacy_view(kind:String,story_id:int=-1) -> bool:
+	# The newest matching picture wins. Never re-award a discovery or
+	# repopulate photos already evicted by the album's 60-picture limit.
+	for item in cfg.album:
+		if not item is Dictionary:continue
+		if not kind.is_empty():
+			if item.get("encounter","")!=kind:continue
+		elif item.has("encounter") or int(item.get("story",-1))!=story_id:continue
+		return not item.get("closeup",false)
+	return false
+
 func _story(title:String,cast_ids:Array):
 	if not d.album_owned: return
 	var no:int=stage.last_story
-	if no<0 or no>=stage.ACTS.size() or no in cfg.stories: return
-	cfg.stories.append(no)
+	if no<0 or no>=stage.ACTS.size():return
+	if no in cfg.stories and not _legacy_view("",no):return
+	if testing and no not in cfg.stories:cfg.stories.append(no)
 	if not testing: _take_picture(title,no,cast_ids)
 
 func _encounter(kind:String,cast_ids:Array):
@@ -500,7 +513,7 @@ func _encounter(kind:String,cast_ids:Array):
 		queue_redraw()
 	var generation:=session_generation
 	var title:=local(ENCOUNTER_TITLES[kind])
-	if d.album_owned and not testing and not d.encounters[kind]:
+	if d.album_owned and not testing and (not d.encounters[kind] or _legacy_view(kind)):
 		await _take_picture(title,-1,cast_ids.duplicate(),kind)
 	if fresh and not in_focus and not shutting_down and generation==session_generation:
 		toast(title+tx("   +%d 奶币","   +%d coins")%model.ENCOUNTER_COINS,2.)
@@ -546,32 +559,43 @@ func _take_picture(title:String,story_id:=-1,cast_ids:=[],encounter_id:=""):
 	if not d.album_owned or DisplayServer.get_name()=="headless":return
 	var generation:=session_generation
 	var automatic:=story_id>=0 or not encounter_id.is_empty()
-	# Separate first encounters can occur in the same frame in full roam.
-	# A busy camera should not lose an automatic shot or duplicate a reward.
-	while taking_shot:
-		if not automatic:return
-		await get_tree().process_frame
+	var img:Image
+	if automatic:
+		# Give simultaneous discoveries their own frame at the actual cue.
+		# The regular desktop and its toolbar remain visible and interactive.
+		var key:String=encounter_id if story_id<0 else "story%d"%story_id
+		if _pending_photos.has(key):return
+		var view:SubViewport=stage.photo_frame(encounter_id)
+		if view==null:return
+		_pending_photos[key]=true
+		add_child(view)
+		await RenderingServer.frame_post_draw
+		view.queue_free()
 		if generation!=session_generation or shutting_down:return
-	if not encounter_id.is_empty() and d.encounters.get(encounter_id,false):return
-	taking_shot=true
-	# Only read pixels from our transparent viewport, never the desktop.
-	note_time=0
-	queue_redraw()
-	await get_tree().process_frame
-	await RenderingServer.frame_post_draw
-	if generation!=session_generation or shutting_down:return
-	var snap:=get_viewport().get_texture().get_image()
-	var sx:=snap.get_width()/float(width)
-	var sy:=snap.get_height()/float(get_window().content_scale_size.y)
-	var crop:=Rect2i(roundi(stage.position.x*sx),roundi(stage.position.y*sy),floori(stage._right*sx),floori(stage._height*sy))
-	queue_redraw()
-	var img:=snap.get_region(crop)
+		_pending_photos.erase(key)
+		img=view.get_texture().get_image()
+	else:
+		if taking_shot:return
+		taking_shot=true
+		# A manual snapshot deliberately includes the whole game stage.
+		note_time=0
+		queue_redraw()
+		await get_tree().process_frame
+		await RenderingServer.frame_post_draw
+		if generation!=session_generation or shutting_down:return
+		var snap:=get_viewport().get_texture().get_image()
+		var sx:=snap.get_width()/float(width)
+		var sy:=snap.get_height()/float(get_window().content_scale_size.y)
+		var crop:=Rect2i(roundi(stage.position.x*sx),roundi(stage.position.y*sy),floori(stage._right*sx),floori(stage._height*sy))
+		taking_shot=false
+		queue_redraw()
+		img=snap.get_region(crop)
 	var bounds:=img.get_used_rect()
 	if not bounds.has_area():
-		taking_shot=false
 		toast(tx("当前没有可拍的角色","No pets in frame"))
 		return
-	img=img.get_region(bounds.grow(3).intersection(Rect2i(Vector2i.ZERO,img.get_size())))
+	var padding:=maxi(8,roundi(bounds.size.y*.035)) if automatic else 3
+	img=img.get_region(bounds.grow(padding).intersection(Rect2i(Vector2i.ZERO,img.get_size())))
 	var stamp:=Time.get_datetime_string_from_system(false,true)
 	var photo_id:=int(Time.get_unix_time_from_system()*1000)
 	var folder:=profile_dir.path_join("album")
@@ -583,6 +607,8 @@ func _take_picture(title:String,story_id:=-1,cast_ids:=[],encounter_id:=""):
 		print("PHOTO OK ",img.get_size())
 	elif img.save_png(path)==OK:
 		var item:={"file":file_name,"title":title,"date":stamp,"story":story_id,"actors":cast_ids}
+		if automatic:item.closeup=true
+		if story_id>=0 and story_id not in cfg.stories:cfg.stories.append(story_id)
 		if not encounter_id.is_empty():
 			item.encounter=encounter_id
 			d.encounters[encounter_id]=true
@@ -595,7 +621,6 @@ func _take_picture(title:String,story_id:=-1,cast_ids:=[],encounter_id:=""):
 		model.save()
 		if not automatic:toast(tx("已收进纪念册，可在里面复制图片","Saved. Copy the PNG from Album."))
 	else: toast(tx("保存失败，请检查磁盘空间","Could not save photo"))
-	taking_shot=false
 
 func _photo_path()->String:
 	if cfg.album.is_empty():return ""
@@ -819,6 +844,7 @@ func _reset_save():
 		return
 	session_generation+=1
 	taking_shot=false
+	_pending_photos.clear()
 	chimes.stop()
 	d=model.data
 	cfg=d.ui

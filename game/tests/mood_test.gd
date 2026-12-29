@@ -225,12 +225,15 @@ func _test_hot_contacts():
 	var normal=stage._buddies[0]
 	var hot=stage._buddies[1]
 	var count:=0
+	var normal_count:=0
 	for n in 1024:
 		var initial:String=["calm","happy","lazy","angry"][n%4]
+		normal.mood.set_mode("calm")
 		hot.mood.set_mode(initial)
 		hot.mood.remaining=7.
 		sample.seed=n
 		stage._rng.seed=n
+		var ordinary:=sample.randf()<.03
 		var expected:=initial=="angry" or sample.randf()<(.90 if initial=="lazy" else .10)
 		# Simulate a pressed pair, including extra solver iterations, at zero speed.
 		for rep in 3:
@@ -241,7 +244,10 @@ func _test_hot_contacts():
 				stage._pose(b)
 			stage._resolve_contacts(1./120.)
 			_check(stage._rng.state==sample.state,"exactly one roll per new contact and none when already angry")
-			_check((hot.mood.mode=="angry")==expected and normal.mood.mode=="calm","independent contact reaction")
+			_check((hot.mood.mode=="angry")==expected and (normal.mood.mode=="angry")==ordinary,"independent contact reaction")
+		if ordinary:
+			normal_count+=1
+			_check(normal.mood.remaining==11. and not normal.mood.can_share,"ordinary bump anger is local")
 		if initial=="angry": _check(hot.mood.remaining==7.,"ongoing anger not refreshed")
 		elif expected:
 			_check(hot.mood.remaining==18. and not hot.mood.can_share,"hot contact is local")
@@ -252,7 +258,8 @@ func _test_hot_contacts():
 		stage._pose(hot)
 		stage._resolve_contacts(1./120.)
 	_check(count>24 and count<80,"awake hothead distribution")
-	print("Bump anger in seeded run: ",count,"/512")
+	_check(normal_count>10 and normal_count<55,"normal contact distribution")
+	print("Bump anger in seeded run: normal ",normal_count,"/1024, hotheaded ",count,"/512")
 	# Only physical contact counts. Neither a direct wake nor an excluded pair can roll.
 	_cast([2,2],[150.,160.],[],[2,2])
 	var a=stage._buddies[0]

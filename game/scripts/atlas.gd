@@ -127,10 +127,12 @@ func setup():
 		"screen":expressions[1]
 	}
 	var paws:Image=load("res://assets/paws.png").get_image()
-	var actions:=["cat_swat","dog_swat","mouse_bite","mouse_ouch"]
+	poses_by_name["cat_swat"]=_sprite(load("res://assets/cat-swat.png").get_image(),false)
+	var actions:=["dog_swat","mouse_bite","mouse_ouch"]
 	var tile:=paws.get_size()/2
 	for i in actions.size():
-		var rect:=Rect2i(Vector2i(i%2,i/2)*tile,tile)
+		var cell:=i+1
+		var rect:=Rect2i(Vector2i(cell%2,cell/2)*tile,tile)
 		poses_by_name[actions[i]]=_sprite(paws.get_region(rect),false)
 	var look:Image=load("res://assets/look.png").get_image()
 	var faces:=["seated","front_frog","front_hen","front_mouse"]

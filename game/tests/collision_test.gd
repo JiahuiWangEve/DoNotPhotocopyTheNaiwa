@@ -61,6 +61,9 @@ func _animation_contacts() -> void:
 		for happy in [false,true]:
 			var pair:=_arrange([2,id],[160,340])
 			var actor=pair[1]
+			# Keep this a pure knockback test. A normal pet can now roll
+			# anger on impact, which legitimately ends its laughter.
+			actor.trait_id=stage.Temper.Trait.CHEERFUL
 			if happy:stage.set_mood(1,"happy")
 			else:stage._tap_jump(actor)
 			_frames(48,1./60.)

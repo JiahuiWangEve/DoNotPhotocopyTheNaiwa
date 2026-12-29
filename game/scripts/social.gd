@@ -62,7 +62,7 @@ const TIMING := {
 	"loading":[5.5,3.79],"nursery":[7.4,4.02],"foodchain":[7.3,5.15],"loaf":[5.75,3.41],
 	"stack":[5.6,2.04],"bounce":[6.65,4.68],"sofa":[5.8,3.08],
 	"stare":[6.4,4.87],"glance":[4.15,1.68],"caught":[2.8,.26],"duel":[4.22,2.39],
-	"crack":[4.8,3.57],"purify":[4.36,2.32]
+	"crack":[4.8,3.57],"purify":[4.36,2.94]
 }
 var enabled := false
 var events:Array[Dictionary] = []
@@ -254,9 +254,7 @@ func tick(s,dt:float) -> void:
 			_watch(s,e)
 		if not e.snapped and e.age>=e.shot:
 			e.snapped=true
-			var ids: Array=[]
-			for pet in e.cast:ids.append(pet.id)
-			s.encounter.emit(e.kind,ids)
+			s.report_encounter(e.kind,e.cast)
 
 func pose(s,b) -> void:
 	var e:Dictionary=active[b]

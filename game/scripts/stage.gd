@@ -46,6 +46,7 @@ const PUP_LOOP_CS: int = PUP_CLIP_CS + PUP_TIMES[-1] - PUP_TIMES[1]
 const PUP_LOOP := PUP_LOOP_CS / (100. * PUP_SPEED)
 const PUP_DURATION := PUP_SETTLE + PUP_LOOP + PUP_RISE
 const WAKE_ANGER_CHANCE := .30
+const NORMAL_BUMP_CHANCE := .03
 const HOTHEAD_BUMP_CHANCE := .10
 const HOTHEAD_ANGER_SECONDS := 18.
 const TAP_JOY_CHANCE := .20
@@ -182,6 +183,10 @@ class Buddy:
 	var icon := ""
 
 var last_story := -1
+# Species IDs go in the save. The camera needs the actual individuals,
+# especially with two encounters involving the same species in one frame.
+var _photo_cast:Array=[]
+var _portrait:=false
 var _tex: Array
 var _poses: Dictionary = {}
 var _alpha_cache := {}
@@ -1308,15 +1313,20 @@ func _infect(sender:Buddy,other:Buddy) -> void:
 	other.activity=0
 	if not social.enabled:return
 	var chain:Array=sender.mood.laugh_chain.duplicate()
-	if chain.is_empty():chain.append(sender.id)
-	chain.append(other.id)
+	# Instance IDs do not keep a removed pet or the owner of this chain alive.
+	if chain.is_empty():chain.append(sender.get_instance_id())
+	chain.append(other.get_instance_id())
 	other.mood.laugh_chain=chain
 	if chain.size()>=3:
 		other.vy=maxf(other.vy,116.)
 		_burst(other.center,MINT,3)
 		if social._until.get("giggles",0.)<=_clock:
 			social._until["giggles"]=_clock+35.
-			encounter.emit("giggles",chain.duplicate())
+			var actors:Array=[]
+			for key in chain:
+				var pet:=instance_from_id(key)
+				if pet in _buddies:actors.append(pet)
+			report_encounter("giggles",actors)
 
 
 func _update_moods(dt:float) -> void:
@@ -2149,7 +2159,7 @@ func _resolve_depth(a:Buddy,b:Buddy,sideways:float)->bool:
 	return true
 
 func _finish_crossings(b:Buddy) -> void:
-	# On the first frame out of the furniture pose, check the full body.
+	# On leaving a pass-through animation, check the full body once.
 	# Then forget each passer as soon as the two silhouettes are clear.
 	var previous:Variant=_crossings[b]
 	var remaining:Array[Buddy]=[]
@@ -2160,13 +2170,19 @@ func _finish_crossings(b:Buddy) -> void:
 	else: _crossings[b]=remaining
 
 
+func _purifying(b:Buddy) -> bool:
+	if b.id!=14 or not social.active.has(b):return false
+	var event:Dictionary=social.active[b]
+	return event.kind=="purify" and event.cast[0]==b
+
 func _passing(a:Buddy,b:Buddy) -> bool:
+	if _purifying(a) or _purifying(b):return true
 	if social.active.has(a) and b in social.active[a].cast:return true
 	return (a in _crossings and _crossings[a]!=null and b in _crossings[a]) or (b in _crossings and _crossings[b]!=null and a in _crossings[b])
 
 
 func _contact_moods(a:Buddy,b:Buddy,contacts:Dictionary) -> void:
-	if a.trait_id==Temper.Trait.HOTHEADED or b.trait_id==Temper.Trait.HOTHEADED:
+	if a.trait_id in [Temper.Trait.NORMAL,Temper.Trait.HOTHEADED] or b.trait_id in [Temper.Trait.NORMAL,Temper.Trait.HOTHEADED]:
 		# Stable even when the two bodies trade places or share a species.
 		var x:=a.get_instance_id()
 		var y:=b.get_instance_id()
@@ -2175,10 +2191,12 @@ func _contact_moods(a:Buddy,b:Buddy,contacts:Dictionary) -> void:
 		contacts[key]=true
 		if first:
 			for pet:Buddy in [a,b]:
-				if pet.trait_id!=Temper.Trait.HOTHEADED or pet.mood.mode not in ["calm","happy"]:continue
-				if _rng.randf()<HOTHEAD_BUMP_CHANCE:
+				if pet.mood.mode not in ["calm","happy"]:continue
+				var hot:=pet.trait_id==Temper.Trait.HOTHEADED
+				if not hot and pet.trait_id!=Temper.Trait.NORMAL:continue
+				if _rng.randf()<(HOTHEAD_BUMP_CHANCE if hot else NORMAL_BUMP_CHANCE):
 					if pet.laugh_time>=0.: _end_laugh(pet)
-					pet.mood.set_mode("angry",HOTHEAD_ANGER_SECONDS,false)
+					pet.mood.set_mode("angry",HOTHEAD_ANGER_SECONDS if hot else -1.,false)
 					pet.activity=0
 					pet.wait=.30
 	# A relay begins with an actual grumpy wake-up. Only contact with
@@ -2207,7 +2225,7 @@ func _relay_touch(sender:Buddy,other:Buddy) -> void:
 	_burst(other.center,CORAL,5)
 	if social._until.get("relay",0.)<=_clock:
 		social._until["relay"]=_clock+35.
-		encounter.emit("relay",[sender.id,other.id])
+		report_encounter("relay",[sender,other])
 
 func _sleeper(b:Buddy) -> Buddy:
 	var target:Buddy
@@ -2233,12 +2251,11 @@ func _resolve_contacts(dt:float)->void:
 		if b==_held:
 			_crossings.erase(b)
 			continue
-		if b.use_time>0.:
+		if b.use_time>0. or _purifying(b):
 			_crossings[b]=null
 			continue
 		if b in _crossings: _finish_crossings(b)
-		# Only dragging and furniture visits are exempt. An animation
-		# changes the pixel mask, never the mass of a free body.
+		# Other animations change the pixel mask, never the mass of a free body.
 		var mass:=clampf(0.52+b.size.x*b.size.y/11500.0+(float(FALL_SPEED[b.id])-1.0)*0.52,0.43,1.62)
 		b.inverse_mass=1.0/mass
 		bodies.append(b)
@@ -3171,6 +3188,76 @@ func _draw_seated(b:Buddy):
 	draw_set_transform(Vector2.ZERO)
 
 
+func report_encounter(kind:String,cast:Array) -> void:
+	var ids:Array=[]
+	for b in cast:ids.append(b.id)
+	_photo_cast=cast
+	encounter.emit(kind,ids)
+	_photo_cast=[]
+
+
+# A one-frame stage shares the live poses and textures, but has no logic,
+# input, UI, furniture or bystanders. Render at album resolution regardless
+# of the desktop's zoom, then trim the final transparent margin after drawing.
+func photo_frame(kind:String) -> SubViewport:
+	var cast:Array=_actors if kind.is_empty() else _photo_cast
+	if cast.is_empty():return null
+	var frame=get_script().new()
+	frame._portrait=true
+	frame._ready_for_stage=true
+	frame.texture_filter=texture_filter
+	frame.material=material
+	frame._tex=_tex
+	frame._poses=_poses
+	frame.expressions=expressions
+	frame._right=_right
+	frame._height=_height
+	frame._font=_font
+	frame._clock=_clock
+	frame._ground=_ground
+	frame._roam=_roam
+	frame._english=_english
+	if kind.is_empty():frame._actors.assign(cast)
+	for event in social.events:
+		if event.kind==kind and event.cast[0] in cast:
+			frame.social.events.append(event)
+			break
+	var box:=Rect2()
+	for b in _buddies:
+		if b not in cast:continue
+		frame._buddies.append(b)
+		if social.active.has(b):frame.social.active[b]=social.active[b]
+		if social.hidden.has(b):
+			frame.social.hidden[b]=true
+			continue
+		var rect:=b.collider.merge(b.box).expand(Vector2(b.center.x,_floor_y(b)))
+		if b.message_time>0.:
+			var half:=_font.get_string_size(b.message,HORIZONTAL_ALIGNMENT_LEFT,-1,13).x*.5+13.
+			rect=rect.merge(Rect2(b.center.x-half,b.box.position.y-39.,half*2.,39.))
+		box=rect if not box.has_area() else box.merge(rect)
+	for b in social.front:
+		if b in cast:frame.social.front[b]=true
+	if not box.has_area():
+		frame.free()
+		return null
+	# Keep contact sparks near the action and allow room for arcs, stars,
+	# jumping pets, and bubbles that would otherwise clip at the screen edge.
+	for puff in _puffs:
+		if box.grow(22.).has_point(puff.p):frame._puffs.append(puff)
+	box=box.grow(52.).grow_side(SIDE_TOP,42.)
+	var zoom:=minf(3.5,minf(1920./box.size.x,1200./box.size.y))
+	var view:=SubViewport.new()
+	view.transparent_bg=true
+	view.disable_3d=true
+	view.render_target_update_mode=SubViewport.UPDATE_ONCE
+	view.size=Vector2i((box.size*zoom).ceil())
+	frame.position=(-box.position*zoom).round()
+	frame.scale=Vector2.ONE*zoom
+	frame.process_mode=Node.PROCESS_MODE_DISABLED
+	view.add_child(frame)
+	return view
+
+
 func _draw() -> void:
 	if not _ready_for_stage:
 		return
@@ -3462,8 +3549,8 @@ func _bubble(content: String, x: float, base: float, accent := false) -> void:
 	var fs := 13
 	var size := Vector2(ceilf(_font.get_string_size(content, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x) + 22.0, 27.0)
 	var edge:=_width-2. if accent else _right-3.
-	var cx := clampf(x, size.x * 0.5 + 2, edge - size.x * 0.5)
-	var y := maxf(size.y + 2, base)
+	var cx := x if _portrait else clampf(x, size.x * 0.5 + 2, edge - size.x * 0.5)
+	var y := base if _portrait else maxf(size.y + 2, base)
 	var r := Rect2(Vector2(cx - size.x * 0.5, y - size.y).round(), size)
 	var fill := MINT if accent else PAPER
 	var tip := Vector2(clampf(x, r.position.x + 12, r.end.x - 12), r.end.y)
@@ -3471,5 +3558,14 @@ func _bubble(content: String, x: float, base: float, accent := false) -> void:
 	_round_box(r, INK, 10)
 	_round_box(r.grow(-1.75), fill, 8.25)
 	draw_colored_polygon(PackedVector2Array([tip - Vector2(5, 3), tip + Vector2(4, -3), tip + Vector2(-2, 3)]), fill)
+	if _portrait:
+		# Rasterize lettering at the photograph's resolution.
+		var px:=maxi(fs,roundi(fs*scale.x))
+		var factor:=float(px)/fs
+		draw_set_transform(r.get_center(),0.,Vector2.ONE/factor)
+		var width:=r.size.x*factor
+		draw_string(_font,Vector2(-.5*width,(_font.get_ascent(px)-_font.get_descent(px))*.5).round(),content,HORIZONTAL_ALIGNMENT_CENTER,width,px,INK)
+		draw_set_transform(Vector2.ZERO)
+		return
 	var baseline := r.get_center().y + (_font.get_ascent(fs) - _font.get_descent(fs)) * 0.5
 	draw_string(_font, Vector2(r.position.x, baseline).round(), content, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, fs, INK)
