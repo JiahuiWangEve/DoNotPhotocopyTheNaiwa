@@ -1,5 +1,5 @@
 Milkyfrog   /   Please Don't Photocopy Milkyfrog
-Windows x64, version 1.9.6
+Windows x64, version 1.9.7
 
 Extract the entire archive and open Milkyfrog.exe. Keep MilkyDesk.exe beside it for click-through in empty areas, the system tray and the startup shortcut. No installation or internet connection is needed. Choose EN at the bottom of the sidebar for English.
 
@@ -25,7 +25,7 @@ Family and furniture
 
 In Family, click a portrait to see details. Click it again to add a pet, or right-click to recall one. Each copy you collect lets you place one more of that species. Both starters count. You can bring recalled pets back at any time.
 
-Version 1.9.4 adds 32 encounters for a total of 73. With a free Milky Dog on the desktop, fling any other pet into open space. Even another dog can be fetched. All three endings get their own close-up in the Album.
+There are 72 encounters. During encounters and skits, other pets walk behind the performers. With a free Milky Dog on the desktop, fling any other pet into open space. Even another dog can be fetched. All three endings get their own close-up in the Album.
 
 Try lifting a nesting rooster, clicking a spinning cat or placing three Milky Beans near deepmilk. Larger groups can perform six new scenes in full-desktop mode.
 

@@ -170,13 +170,9 @@ static func _swallow(s,e:Dictionary,t:float,dt:float) -> void:
 	if Duets._cue(e,"bite",2.38):
 		s.social.hidden[pup]=true
 		s._burst(pile.center,s.MAPLE,7)
-	# Once out of the mouth, a dog bounced back by a neighbour must hit
-	# the pile again instead of staying inside it until the dialogue ends.
-	if e.has("burp") and not e.has("separated") and (t>=FULL_SIZE or s._alpha_contact(pile,pup,1.).x==0.):
-		e.separated=true
 	if Duets._cue(e,"burp",SPIT):
 		s.social.hidden.erase(pup)
-		# If a bystander bumped the pile, the dog still exits its mouth.
+		# Launch from the mouth even near a screen edge.
 		pup.x=s._fit_x(pup,pile.x+e.dir*8.*e.k)
 		pup.previous_x=pup.x
 		if s._roam:pup.floor_y=clampf(s._floor_y(pile),s._top_edge(pup),s._ground)

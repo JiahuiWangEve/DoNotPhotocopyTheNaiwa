@@ -20,7 +20,7 @@ static func _setup(s,e:Dictionary) -> void:
 	e.lane=minf(s._ground,maxf(183.,(s._floor_y(a)+s._floor_y(b))*.5))
 	e.gap=(a.size.x+b.size.x)*.5
 	match e.kind:
-		"wings","shadow","ear":s.social.front[a]=true
+		"wings","shadow":s.social.front[a]=true
 		"shell":s.social.front[b]=true
 		"coffee","liquid":
 			var slot:int=e.get("prop_index",-1)
@@ -75,23 +75,6 @@ static func _furniture_marks(s,e:Dictionary,dt:float) -> void:
 	if Duets._cue(e,"pop",3.32):s._burst(e.cabinet.get_center(),s.MAPLE,8)
 
 
-static func _ear_marks(s,e:Dictionary,dt:float) -> void:
-	var a=e.cast[0]
-	var b=e.cast[1]
-	var leg:float=e.age if e.age<2.93 else e.age-2.35
-	var side:int=e.dir if e.age<2.93 else -e.dir
-	e.pass_t=leg
-	e.pass_dir=side
-	# Roll up into one ear, traverse the crown, drop out the far end.
-	var x:=side*(72.-32.*smoothstep(.64,1.14,leg)-80.*smoothstep(1.15,2.2,leg)-32.*smoothstep(2.2,2.82,leg))
-	Duets._walk(s,a,e.home,e.lane,272.,dt)
-	Duets._walk(s,b,e.home+x,e.lane,274.,dt)
-	a.direction=side if leg<1.56 else -side
-	b.direction=-side
-	if Duets._cue(e,"pop",2.35) or Duets._cue(e,"return",4.70):
-		s._burst(b.center,s.MINT,4)
-
-
 static func _shell_marks(s,e:Dictionary,dt:float) -> void:
 	var gold=e.cast[0]
 	var mouse=e.cast[1]
@@ -129,7 +112,6 @@ static func tick(s,e:Dictionary,dt:float) -> void:
 	match e.kind:
 		"liquid","coffee":
 			if e.has("cabinet"):_furniture_marks(s,e,dt)
-		"ear":_ear_marks(s,e,dt)
 		"shell":_shell_marks(s,e,dt)
 		"mute":
 			Duets._pair(s,e,e.gap+13.-13.*_window(t,1.97,2.47,4.37,5.),238.,dt)
@@ -222,24 +204,10 @@ static func _rabbit_pose(s,e:Dictionary,b) -> void:
 		if s._poses.has("bunny_base"):
 			b.frame=s._poses.bunny_base
 			b.flip=false
-		if e.kind=="ear":
-			var leg:float=e.pass_t
-			b.lean=e.pass_dir*(.18*_window(leg,.56,1.17,1.29,1.68)-.23*_window(leg,1.68,2.18,2.37,2.93))
-			b.squish.y-=.065*_window(leg,1.18,1.63,1.76,2.14)
-		else:
-			b.lean=e.dir*(-.16*_window(t,.73,.97,2.,2.33)+.11*_window(t,2.32,2.73,4.41,4.92))
+		b.lean=e.dir*(-.16*_window(t,.73,.97,2.,2.33)+.11*_window(t,2.32,2.73,4.41,4.92))
 		return
-	if e.kind=="mute":
-		b.squish.y=1.+.11*_window(t,.46,.72,1.97,2.42)-.083*_window(t,2.46,2.72,4.48,4.75)
-		b.lean=e.dir*(.1*_window(t,.45,.68,1.93,2.33)+sin(37.*t)*.042*_window(t,2.54,2.78,3.88,4.5))
-		return
-	var u:float=e.pass_t
-	var under:=_window(u,.86,1.28,2.08,2.53)
-	var rise:=_window(u,.62,1.13,2.29,2.85)
-	var top:=_arc((u-1.06)/1.25)
-	b.zoom=1.-.60*under
-	b.above=minf((rise*.59+top*.32)*bunny.size.y,maxf(0.,s._floor_y(b)-b.size.y*b.zoom-4.))
-	b.lean=e.pass_dir*(-TAU*smoothstep(.61,1.04,u)-TAU*smoothstep(2.29,2.87,u))
+	b.squish.y=1.+.11*_window(t,.46,.72,1.97,2.42)-.083*_window(t,2.46,2.72,4.48,4.75)
+	b.lean=e.dir*(.1*_window(t,.45,.68,1.93,2.33)+sin(37.*t)*.042*_window(t,2.54,2.78,3.88,4.5))
 
 
 static func _wing_pose(s,e:Dictionary,b) -> void:
@@ -294,7 +262,7 @@ static func pose(s,e:Dictionary,b) -> void:
 	if b.motion>0. or not e.has("lane"):return
 	var t:float=e.age
 	match e.kind:
-		"ear","mute":_rabbit_pose(s,e,b)
+		"mute":_rabbit_pose(s,e,b)
 		"liquid":
 			if e.has("cabinet"):_cat_pose(s,e,b)
 		"coffee":
@@ -327,24 +295,49 @@ static func pose(s,e:Dictionary,b) -> void:
 				b.lean+=e.dir*.18*_window(t,2.47,3.03,3.29,3.72)
 				if t>=2.62 and t<3.63:b.icon="!"
 
-# Two soft, tapered ears follow the head at the roots. The second pair of
-# control points can fold them over the ears or wrap the rooster's bill.
+# A single curved surface per ear. The first few sections blend into the
+# crown. Light comes from above, even when the ear curls back on itself.
+const EAR_STEPS:=32
+const EAR_SIDES:=14
+const EAR_CAP:=7
+static var _ear_indices:=PackedInt32Array()
+
 static func _ribbon(s,from:Vector2,first:Vector2,last:Vector2,to:Vector2,h:float) -> void:
+	if _ear_indices.is_empty():
+		for row in EAR_STEPS+EAR_CAP:
+			for col in EAR_SIDES:
+				var a:=row*(EAR_SIDES+1)+col
+				var b:=a+EAR_SIDES+1
+				_ear_indices.append_array(PackedInt32Array([a,b,a+1,a+1,b,b+1]))
 	var path:=PackedVector2Array()
 	var colors:=PackedColorArray()
-	for layer in 4:
-		path.clear()
-		colors.clear()
-		var thickness:float=h*[.096,.085,.066,.040][layer]
-		var ivory:Color=[Color("c3aaa4"),Color("decbca"),Color("eee0df"),Color("f7edeb")][layer]
-		var pink:Color=[Color("bd767d"),Color("dd8b99"),Color("eb9daa"),Color("f3afb7")][layer]
-		for i in 21:
-			var u:=i/20.
-			path.append(from.bezier_interpolate(first,last,to,u)-Vector2(0,layer*h*.004))
-			colors.append(ivory.lerp(pink,smoothstep(.62,.81,u)))
-		s.draw_polyline_colors(path,colors,thickness,true)
-		s.draw_circle(path[0],thickness*.50,ivory,true,-1.,true)
-		s.draw_circle(path[-1],thickness*.60,pink,true,-1.,true)
+	var light:=Vector2(-.34,-.68)
+	var previous:=from
+	var travelled:=0.
+	for i in EAR_STEPS+EAR_CAP+1:
+		var u:=minf(1.,float(i)/EAR_STEPS)
+		var center:=from.bezier_interpolate(first,last,to,u)
+		var tangent:=from.bezier_derivative(first,last,to,u).normalized()
+		var normal:=tangent.orthogonal()
+		travelled+=center.distance_to(previous)
+		previous=center
+		var root:=smoothstep(.004,.078,travelled/h)
+		var radius:=h*lerpf(.032,.059,smoothstep(.03,.9,u))
+		var turn:=maxi(0,i-EAR_STEPS)*PI*.5/EAR_CAP
+		center+=tangent*radius*sin(turn)
+		var tip:=smoothstep(.73,.82,u)
+		var shadow:=Color("b5a29f").lerp(Color("b7636d"),tip)
+		var highlight:=Color("ece2e1").lerp(Color("f6afb9"),tip)
+		for j in EAR_SIDES+1:
+			var arc:=PI*(float(j)/EAR_SIDES-.5)
+			var across:=sin(arc)*cos(turn)
+			var depth:=cos(arc)*cos(turn)
+			var shade:float=light.dot(normal*across+tangent*sin(turn))+.65*depth
+			var tint:=shadow.lerp(highlight,smoothstep(-.62,.95,shade))
+			tint.a=root*smoothstep(0.,.40,depth)
+			path.append(center+normal*radius*across)
+			colors.append(tint)
+	RenderingServer.canvas_item_add_triangle_array(s.get_canvas_item(),_ear_indices,path,colors)
 
 
 static func _ears(s,e:Dictionary) -> void:
@@ -354,31 +347,30 @@ static func _ears(s,e:Dictionary) -> void:
 	var t:float=e.age
 	var d:int=e.dir
 	var h:float=s._art_size(rabbit).y
-	var hold:=_window(t,.71,1.08,2.08,2.44) if e.kind=="mute" else 0.
-	var shush:=_window(t,2.27,2.66,4.36,4.88) if e.kind=="mute" and s._gap(rabbit,other)<e.gap+55. else 0.
+	var hold:=_window(t,.71,1.08,2.08,2.44)
+	var shush:=_window(t,2.27,2.66,4.36,4.88) if s._gap(rabbit,other)<e.gap+55. else 0.
 	for sign_dir in [-1.,1.]:
 		var side:float=d*sign_dir
-		var origin:Vector2=rabbit.center+Vector2(side*.165,-.403).rotated(rabbit.lean)*h
+		var offset:=.103+(.022*shush if sign_dir>0. else 0.)
+		var origin:Vector2=rabbit.center+Vector2(side*offset,-.433).rotated(rabbit.lean)*h
 		var end:Vector2=rabbit.center+Vector2(side*.341,-.193+sin(t*4.+sign_dir)*.023).rotated(rabbit.lean)*h
-		end=end.lerp(origin+Vector2(side*.04,.12)*h,hold)
-		var a:=origin+Vector2(side*.093,.05-hold*.139)*h
-		var b:=end+Vector2(side*lerpf(-.075,.123,hold),-.09)*h
+		end=end.lerp(origin+Vector2(side*.085,.155)*h,hold)
+		var a:=origin+Vector2(side*.112,.054-hold*.114)*h
+		var b:=end+Vector2(side*lerpf(-.075,.106,hold),-.09)*h
 		if shush>0.:
-			var bill:Vector2=other.center+(s._art_size(other)*Vector2(-d*.289,-.202)).rotated(other.lean)
-			var cross:=Vector2(d*.053,sign_dir*.037)*h
+			var bill:Vector2=other.center+(s._art_size(other)*Vector2(-d*.369,-.140)).rotated(other.lean)
+			var cross:=Vector2(d*.035,sign_dir*.037)*h
 			var over:bool=sign_dir<0.
 			end=end.lerp(bill+cross,shush)
-			a=a.lerp(origin+Vector2(.15*d,-.36 if over else .31)*h,shush)
-			b=b.lerp(bill+Vector2(-d*.18,-.14 if over else .19)*h,shush)
+			# Lift the farther ear over both eyes on its way to the beak.
+			var lift:=.36*h*_arc(shush) if over else 0.
+			end.y-=lift
+			var reach:=Vector2(.145*d,-.326) if over else Vector2(.172*d,.30)
+			var curl:=Vector2(-d*.088,-.376) if over else Vector2(-d*.176,.18)
+			a=a.lerp(origin+reach*h,shush)
+			b=b.lerp(bill+curl*h,shush)
+			b.y-=lift
 		_ribbon(s,origin,a,b,end,h)
-	if e.kind=="ear":
-		var leg:float=e.pass_t
-		var bulge:=_window(leg,1.13,1.35,2.04,2.21)
-		if bulge>0.:
-			var lump:Vector2=other.center+Vector2.DOWN*bulge*3.
-			for j in 6:
-				var u:=j/5.
-				s.draw_circle(lump-Vector2(.9,2.4)*u,bulge*(11.-6.*u),Color("cdb9ac").lerp(Color("fff3de"),u),true,-1.,true)
 
 
 static func _furniture_draw(s,e:Dictionary) -> void:
@@ -439,7 +431,7 @@ static func _shell_draw(s,e:Dictionary) -> void:
 
 static func draw(s,e:Dictionary) -> void:
 	match e.kind:
-		"ear","mute":_ears(s,e)
+		"mute":_ears(s,e)
 		"liquid","coffee":
 			if e.has("cabinet"):_furniture_draw(s,e)
 		"shell":_shell_draw(s,e)

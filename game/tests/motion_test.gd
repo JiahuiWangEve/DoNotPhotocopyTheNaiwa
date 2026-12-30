@@ -127,6 +127,7 @@ func _run() -> void:
 			for j in range(i+1,8):
 				var a = s._buddies[i]
 				var b = s._buddies[j]
+				if s._passing(a,b):continue
 				var hit:Vector3=s._alpha_contact(a,b)
 				_check(hit.x==0,"opaque intersection at tick %d id %d/%d depth=%d scene=%d"%[tick,a.id,b.id,hit.x,s._scene])
 	s.sync_cast([],[])

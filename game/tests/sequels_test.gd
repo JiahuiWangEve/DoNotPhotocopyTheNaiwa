@@ -129,7 +129,7 @@ func _corner_swallow(fps:int,substeps:int,crowded:bool):
 	var at_bite:=0.
 	var at_rest:=0.
 	var emerging:=0.
-	var solid_again:=false
+	var passed_on_return:=false
 	var dt:=1./fps
 	for frame in range(6*fps):
 		s._clock+=dt
@@ -142,7 +142,9 @@ func _corner_swallow(fps:int,substeps:int,crowded:bool):
 			if e.age<1.85+dt*.5:at_bite=pile.zoom
 			if e.age<3.14+dt*.5:at_rest=pile.zoom
 			if e.age<4.31+dt*.5:emerging=pup.zoom
-			if e.age>4.55 and e.age<4.65:solid_again=not s._passing(pile,pup) and not s._passing(pup,pile)
+			if e.age>4.55 and e.age<4.65:
+				passed_on_return=true
+				_check(s._passing(pile,pup) and s._passing(pup,pile),"returning dog must stay clear of the pile until the scene ends")
 			if pile.zoom>2. and crowded:break
 		if pile.zoom>2. and crowded:break
 		if s.social.events.is_empty():break
@@ -150,7 +152,8 @@ func _corner_swallow(fps:int,substeps:int,crowded:bool):
 	_check(peak<=1.381 and at_bite>1.37 and absf(at_rest-1.23)<.001,"swelling depends only on animation time")
 	_check(max_height<pile.size.y*1.6,"swallow bounds stay local")
 	_check(emerging>.46 and emerging<.66,"dog regains size gradually during launch")
-	_check(solid_again,"a dog bouncing back can hit the pile before the scene ends")
+	_check(passed_on_return and pup.impact_count==0 and pile.impact_count==0,"swallow and return without an extra collision")
+	_check(rewards.size()==1 and rewards[0].kind=="swallow","one swallow should produce one encounter")
 	_check(s.social.events.is_empty() and s.social.hidden.is_empty() and pup.collider.has_area() and absf(pile.zoom-1.)<.06,"returned to normal")
 
 func _run():

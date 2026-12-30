@@ -107,13 +107,84 @@ func _animation_contacts() -> void:
 	for scene in [7,0]:
 		var cast:=_arrange([2,9],[160,340])
 		cast[0].motion=.95 # only the rooster can be cast in the solo skit
+		cast[0].vx=870.
 		stage.replay(scene)
 		if scene==0:stage._age=1.11
 		_check(cast[1] in stage._actors,"missing performer %d"%scene)
-		_hit_performer(cast,"skit %d"%scene)
-		_check(stage._scene==scene and cast[1] in stage._actors,"contact should not cancel skit %d"%scene)
-		if scene==0:_check(cast[1].jump_offset>10.,"group jump was interrupted by an impact")
+		_check((cast[0] in stage._actors)==(scene==0),"wrong skit participants")
+		var crossed:=false
+		for tick in 30:
+			_frames(1,1./60.)
+			if stage._alpha_contact(cast[0],cast[1]).x>0.:crossed=true
+		_check(crossed and cast[0].x>cast[1].x and cast[1].x==340.,"throw blocked during skit %d"%scene)
+		_check(cast[0].impact_count==0 and cast[1].impact_count==0,"unexpected impact during skit %d"%scene)
+		_check(stage._scene==scene and cast[1] in stage._actors,"passing should not cancel skit %d"%scene)
+		if scene==0:_check(cast[1].jump_offset>10.,"group jump interrupted")
 	stage._rng.state=saved
+
+
+func _place(b,x:float,vx:=0.) -> void:
+	b.x=x
+	b.previous_x=x
+	b.target=x
+	b.vx=vx
+	stage._pose(b)
+
+
+func _performance_crossing(roam:bool,skit:bool) -> void:
+	# Actor and passer have the same art. The passer was added last, so a
+	# simple reverse-roster hit test would pick it over the performance.
+	var pets:=_arrange([1,1,1,1],[300,480,150,665])
+	if roam:
+		stage.configure(1440,900,"zh",false,false,0,0.,true)
+		for b in pets:
+			b.floor_y=420.
+			b.goal_y=b.floor_y
+	for i in pets.size():_place(pets[i],[300.,480.,150.,665.][i])
+	var actor=pets[0]
+	var other=pets[1]
+	var walker=pets[2]
+	var extra=pets[3]
+	var label:="skit=%s roam=%s "%[skit,roam]
+	var enabled:bool=stage.social.enabled
+	if skit:
+		walker.motion=.9
+		extra.motion=.9
+		stage.replay(2)
+		_check(stage._actors==[actor,other],label+"wrong cast")
+		walker.motion=0.
+		extra.motion=0.
+	else:
+		stage.social.enabled=true
+		_check(stage.social.begin(stage,"twins",[actor,other],true),label+"start twins")
+	_check(stage._passing(actor,other) and stage._passing(other,actor),label+"cast mates collide")
+	_check(not stage._passing(walker,extra),label+"unrelated passers lost collisions")
+	for x in range(180,601,5):
+		_place(walker,x,200.)
+		stage._resolve_contacts(1./60.)
+		_check(walker.x==x and walker.vx==200. and actor.x==300. and other.x==480.,label+"crossing moved a body")
+		if x in [300,480]:
+			var lead=actor if x==300 else other
+			_check(stage._alpha_contact(lead,walker).x>0.,label+"missing visible overlap")
+			_check(stage._actor_at(lead.center)==lead,label+"passer stole the foreground click")
+	# End mid-crossing. Only the overlapping pair may finish walking through.
+	_place(walker,310.,-160.)
+	stage._resolve_contacts(1./60.)
+	if skit:stage._end_scene()
+	else:stage.social.cancel(stage,other)
+	for x in [310.,300.,289.,280.]:
+		_place(walker,x,-160.)
+		stage._resolve_contacts(1./60.)
+		_check(actor.x==300. and walker.x==x and walker.vx==-160.,label+"snapped apart on exit")
+		_check(stage._passing(actor,walker) and not stage._passing(actor,extra),label+"exit exception must be pair-specific")
+	_place(walker,170.)
+	stage._resolve_contacts(1./60.)
+	_check(not stage._passing(walker,actor) and not stage._passing(actor,walker),label+"stuck after walking clear")
+	for b in pets:_check(b.impact_count==0,label+"unexpected collision in performance")
+	_place(walker,265.,200.)
+	stage._resolve_contacts(1./60.)
+	_check(actor.impact_count==1 and walker.impact_count==1,label+"first new approach must collide")
+	stage.social.enabled=enabled
 
 
 func _pixel_regression() -> void:
@@ -392,6 +463,7 @@ func _run() -> void:
 	_check(fixed[1].prop == 0 and fixed[1].use_time > 3.0, "collider evicted sofa visitor")
 	_animation_contacts()
 	for roaming in [false,true]:
+		for skit in [false,true]:_performance_crossing(roaming,skit)
 		var calm = _arrange([2,7],[170,250])
 		stage.configure(1440 if roaming else 864,900 if roaming else 200,"zh",true,false,0,0.2,roaming)
 		calm[0].vx = 420.0

@@ -18,7 +18,7 @@ const Gestures = preload("res://scripts/gestures.gd")
 const ACTS := {
 	"fetch":Gestures,"flop":Gestures,"pluck":Gestures,
 	"cursor":Gestures,"brake":Gestures,"poweroff":Gestures,
-	"ear":Comedy,"mute":Comedy,"wings":Comedy,"liquid":Comedy,"shadow":Comedy,
+	"mute":Comedy,"wings":Comedy,"liquid":Comedy,"shadow":Comedy,
 	"forgery":Comedy,"shell":Comedy,"coffee":Comedy,
 	"reverse":Sequels,"belly":Sequels,"dad":Sequels,"swallow":Sequels,"catch":Sequels,
 	"blackout":Sequels,"think":Sequels,"missing":Sequels,"context":Sequels,
@@ -53,7 +53,7 @@ const TITLES := {
 	"duel":["谁先动谁先输","Don't flinch"], "crack":["笑场","Broke character"],
 	"purify":["神的偏爱","Divine favor"], "giggles":["笑声污染","Contagious laughter"],
 	"relay":["起床气接力","Rude awakening"],
-	"ear":["左耳进，右耳出","In one ear, out the other"],"mute":["主动降噪","Noise cancellation"],
+	"mute":["主动降噪","Noise cancellation"],
 	"wings":["借我飞一下","Borrowed wings"],"liquid":["猫是液体","Liquid cats"],
 	"shadow":["紧急迫降","Emergency landing"],"forgery":["盗版奶蛙","Counterfeit frog"],
 	"shell":["金蝉脱壳","The great escape"],"coffee":["咖啡豆","Coffee bean"],
@@ -72,7 +72,7 @@ const TITLES := {
 }
 # First two IDs define the order of the actors independent of drag direction.
 const PAIRS := {
-	"ear":[13,6],"wings":[0,9],"shadow":[11,15],"context":[18,9],"stop":[18,11],
+	"wings":[0,9],"shadow":[11,15],"context":[18,9],"stop":[18,11],
 	"snack":[5,7], "gold":[5,17], "gulp":[0,2], "nest":[9,2],
 	"hunt":[11,3], "carry":[3,6], "copy":[0,1], "twins":[1,1],
 	"bowling":[2,6], "spring":[16,7], "gild":[15,7], "oracle":[14,0],
@@ -82,7 +82,7 @@ const PAIRS := {
 }
 # Total seconds and the photo / first discovery cue.
 const TIMING := {
-	"ear":[5.75,2.31],"mute":[5.65,3.20],"wings":[5.45,2.97],"liquid":[6.25,3.93],
+	"mute":[5.65,3.20],"wings":[5.45,2.97],"liquid":[6.25,3.93],
 	"shadow":[4.90,2.54],"forgery":[5.40,3.25],"shell":[6.2,3.42],"coffee":[5.45,2.79],
 	"reverse":[3.55,2.27],"belly":[5.55,3.02],"dad":[6.1,3.15],"swallow":[5.85,3.14],
 	"catch":[4.9,2.72],"blackout":[5.7,3.58],"think":[12.9,5.06],"missing":[3.2,1.08],
@@ -130,14 +130,6 @@ func _eligible(s,b,manual:bool) -> bool:
 	if manual:return true
 	return b.motion<=0. and b.mood.mode=="calm" and b.reaction<=0. and b.fallen<=0. and b.idle_age<0. and b.y<2.
 
-func in_transit(b) -> bool:
-	if not active.has(b):return false
-	var event:Dictionary=active[b]
-	match event.kind:
-		"fetch":return not event.has("returned") and (b==event.cast[0] or event.has("pickup"))
-		"liquid","coffee","march","miracle","photobomb","jailbreak","storm":return b.motion<=0.
-	return false
-
 func _extra(s, actors:Array, id:int, near, radius:float) -> void:
 	var best=null
 	for b in s._buddies:
@@ -151,11 +143,8 @@ func _extra(s, actors:Array, id:int, near, radius:float) -> void:
 
 func drop(s, b, pos:Vector2) -> bool:
 	if not enabled:return false
-	for i in range(s._buddies.size()-1,-1,-1):
-		var other=s._buddies[i]
-		if other!=b and other.collider.has_point(pos) and s._solid(other,other.to_pixel*pos):
-			return start(s,b,other,true)
-	return false
+	var other=s._actor_at(pos,b)
+	return other!=null and start(s,b,other,true)
 
 func start(s,a,b,manual:=true) -> bool:
 	if not enabled or s._quiet or s._scene>=0 or a==b:return false
@@ -170,9 +159,7 @@ func start(s,a,b,manual:=true) -> bool:
 			var side:=1 if bean.x>b.x else -1
 			launch(s,bean,side*(208.+i*49.),118.)
 			bean.spin=side*7.
-		if not begin(s,"stop",[b,a],true):return false
-		active[b].released=beans
-		return true
+		return begin(s,"stop",[b,a],true)
 	if manual and a.id in [7,17] and active.has(b) and active[b].kind=="stack":
 		var stack:Dictionary=active[b]
 		if stack.cast.size()>=5 or stack.get("crashed",false) or not _eligible(s,a,true):return false

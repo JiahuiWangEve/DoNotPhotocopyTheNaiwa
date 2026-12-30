@@ -2,7 +2,7 @@ extends "res://tests/social_test.gd"
 ## Check the comedy cues in both layouts, including two matching props,
 ## interruption while zoomed, and the return to normal collision masks.
 const BITS := [
-	["ear",[13,6],-1,1.68],["mute",[13,9],-1,1.40],
+	["mute",[13,9],-1,1.40],
 	["wings",[0,9],-1,1.37],["liquid",[11,11],6,2.69],
 	["shadow",[11,15],-1,3.32],["forgery",[7,0],-1,4.18],
 	["shell",[17,3,5],-1,4.3],["coffee",[6,0],11,3.14]
@@ -68,7 +68,7 @@ func _run_case(index:int,roam:bool,interrupt:bool) -> void:
 		match kind:
 			"liquid":
 				for cat in members:_check(cat.frame==s._poses.cube_cat and cat.above>10.,"cube cat not airborne")
-			"ear","mute":_check(members[0].frame==s._poses.bunny_base,kind+" ears missing")
+			"mute":_check(members[0].frame==s._poses.bunny_base,kind+" ears missing")
 			"wings":_check(members[1].frame==s._poses.hen_flap and members[1].above>56.,"winged launch")
 			"shadow":_check(members[0].frame==s._poses.cat_swat and members[1].above>52.,"shadow not pinned")
 			"forgery":_check(members[0].frame==s._poses.poo_frog,"counterfeit too late")
@@ -110,5 +110,5 @@ func _run():
 			await _run_case(i,roam,false)
 			await _run_case(i,roam,true)
 	if sheet:_check(sheet.save_png(folder.path_join("comedy-proof.png"))==OK,"could not save proof")
-	print("COMEDY TEST: 8 stories, 2 layouts, 16 cancellations, failures: ",failures)
+	print("COMEDY TEST: ",BITS.size()," stories, 2 layouts, ",BITS.size()*2," cancellations, failures: ",failures)
 	quit(1 if failures else 0)

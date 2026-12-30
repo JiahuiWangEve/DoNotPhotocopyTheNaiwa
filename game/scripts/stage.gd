@@ -190,7 +190,7 @@ var _portrait:=false
 var _tex: Array
 var _poses: Dictionary = {}
 var _alpha_cache := {}
-# Active visitors have a null entry. On exit only their unfinished crossings
+# Visitors and performers have a null entry. On exit only unfinished crossings
 # remain, keyed by individual Buddy so two pets of one species are independent.
 var _crossings := {}
 # A pair may be solved several times per physics step or stay pressed together.
@@ -773,16 +773,24 @@ func _solid(b:Buddy,uv:Vector2) -> bool:
 	return b.alpha!=null and b.pixel_region.has_point(uv) and b.alpha.get_bit(floori(uv.x),floori(uv.y))
 
 
-func _actor_at(pos: Vector2) -> Buddy:
-	var visitor:Buddy=null
+func _actor_at(pos: Vector2, exclude:Buddy=null) -> Buddy:
+	# Match the paint order, even when a passer completely overlaps the cast.
+	if _held and _held!=exclude and _held.collider.has_point(pos) and _solid(_held,_held.to_pixel*pos):return _held
+	var front:Buddy=null
 	for b in social.front:
-		if b.collider.has_point(pos) and _solid(b,b.to_pixel*pos):return b
+		if b!=exclude and not social.hidden.has(b) and b.collider.has_point(pos) and _solid(b,b.to_pixel*pos):front=b
+	if front:return front
+	var walker:Buddy=null
+	var visitor:Buddy=null
 	for i in range(_buddies.size() - 1, -1, -1):
 		var b := _buddies[i]
+		if b==exclude or social.hidden.has(b):continue
 		if b.collider.has_point(pos) and _solid(b,b.to_pixel*pos):
-			if b.use_time<=0. or b==_held: return b
-			if visitor==null or (_seat_index(visitor)>=0 and _seat_index(b)<0): visitor=b
-	return visitor
+			if b.use_time<=0.:
+				if _in_show(b):return b
+				if walker==null:walker=b
+			elif visitor==null or (_seat_index(visitor)>=0 and _seat_index(b)<0):visitor=b
+	return walker if walker else visitor
 
 
 func _prop_at(pos: Vector2) -> int:
@@ -2206,20 +2214,11 @@ func _finish_crossings(b:Buddy) -> void:
 	else: _crossings[b]=remaining
 
 
-func _purifying(b:Buddy) -> bool:
-	if b.id!=14 or not social.active.has(b):return false
-	var event:Dictionary=social.active[b]
-	return event.kind in ["purify","reverse"] and event.cast[0]==b
+func _in_show(b:Buddy) -> bool:
+	return social.active.has(b) or b in _actors
 
 func _passing(a:Buddy,b:Buddy) -> bool:
-	if _purifying(a) or _purifying(b):return true
-	if social.active.has(a):
-		var e:Dictionary=social.active[a]
-		if b in e.cast and not e.has("separated"):return true
-		if e.has("released") and b in e.released:return true
-	if social.active.has(b):
-		var e:Dictionary=social.active[b]
-		if e.has("released") and a in e.released:return true
+	if _in_show(a) or _in_show(b):return true
 	return (a in _crossings and _crossings[a]!=null and b in _crossings[a]) or (b in _crossings and _crossings[b]!=null and a in _crossings[b])
 
 
@@ -2296,11 +2295,12 @@ func _resolve_contacts(dt:float)->void:
 	var contacts:={}
 	var bodies:Array[Buddy]=[]
 	for b in _buddies:
-		if social.hidden.has(b):continue
 		if b==_held:
 			_crossings.erase(b)
 			continue
-		if b.use_time>0. or _purifying(b) or social.in_transit(b):
+		# Choreography owns the entire body, including launches and reveals.
+		# Scripted impacts can still measure contact via _alpha_contact.
+		if b.use_time>0. or _in_show(b) or social.hidden.has(b):
 			_crossings[b]=null
 			continue
 		if b in _crossings: _finish_crossings(b)
@@ -2463,7 +2463,7 @@ func _wander(b: Buddy) -> void:
 	if _rng.randf() < 0.38:
 		var nearest := INF
 		for other in _buddies:
-			if other == b or other == _held or other.prop >= 0 or other.laugh_time >= 0 or other in _actors:
+			if other == b or other == _held or other.prop >= 0 or other.laugh_time >= 0 or _in_show(other):
 				continue
 			var gap := _gap(other,b)
 			if gap < nearest:
@@ -2546,7 +2546,7 @@ func _live(b: Buddy, dt: float) -> void:
 	if b.size.x < natural.x - 0.001 and b.prop < 0 and not _quiet and ai < 0:
 		var room := minf(old_x, _right - old_x) * 2.0 - 4.0
 		for neighbour in _buddies:
-			if b != neighbour and neighbour != _held and neighbour.use_time<=0.:
+			if b != neighbour and neighbour != _held and neighbour.use_time<=0. and not _passing(b,neighbour):
 				room = minf(room, 2.0 * absf(neighbour.x - old_x) - neighbour.size.x - 6.0)
 		if room > b.size.x:
 			b.size = natural * (minf(minf(natural.x, room), b.size.x + 37.0 * dt) / natural.x)
@@ -2765,7 +2765,7 @@ func _start_trick(b:Buddy) -> float:
 		for pass_id in _buddies.size():
 			var before:=goal
 			for other in _buddies:
-				if other==b or other==_held or other.use_time>0.: continue
+				if other==b or other==_held or other.use_time>0. or _passing(b,other): continue
 				var r:=other.collider
 				if goal+pad>r.position.x and goal-pad<r.end.x:
 					goal=r.position.x-pad if side>0 else r.end.x+pad
@@ -2792,7 +2792,7 @@ func _leap_rate(b:Buddy,edge:float,side:int,distance:float) -> float:
 	var rate:=1.
 	var apex:=_leap_apex(b)
 	for other in _buddies:
-		if other==b or other==_held or other.use_time>0. or (other.x-edge)*side<=0.: continue
+		if other==b or other==_held or other.use_time>0. or (other.x-edge)*side<=0. or _passing(b,other): continue
 		var bounds:=other.collider
 		var gap:=absf(bounds.get_center().x-edge)-.5*(bounds.size.x+b.size.x)
 		var height:=clampf((_floor_y(b)-bounds.position.y+2.)/apex,0.,1.)
@@ -2934,9 +2934,9 @@ func _pose(b: Buddy) -> void:
 		var wave := sin(PI * clampf(a / 4.2, 0.0, 1.0))
 		var beat := a * 5.3 - ai * 0.45
 		var ease := smoothstep(0.0, 0.33, a) * smoothstep(0.0, 0.44, 4.2 - a)
-		# Each side may use at most half the empty gap between bodies.
+		# Only fellow performers can limit a sway. Passers are behind the act.
 		var room := minf(b.x, _right - b.x) - b.size.x * 0.5
-		for other in _buddies:
+		for other in _actors:
 			if other != b and other != _held:
 				var radius := 0.5 * (maxf(other.box.size.x, other.size.x) if other.laugh_time >= 0.0 else other.size.x)
 				room = minf(room, (absf(other.x - b.x) - 0.5 * b.size.x - radius) * 0.5)
@@ -3347,16 +3347,18 @@ func _draw() -> void:
 		if seat >= 0:
 			_draw_seated(guest)
 			_draw_prop(seat,true)
-	# Passers walk in front of everyone using furniture.
-	social.backdrop(self)
+	# Passers walk in front of furniture, but behind the entire performance.
 	for guest in _buddies:
 		if guest!=_held and guest.use_time>0. and _seat_index(guest)<0:
 			_draw_actor(guest)
-	for b in _buddies:
-		if b != _held and b.use_time<=0.0 and not social.front.has(b) and not social.hidden.has(b):
+	for foreground in [false,true]:
+		if foreground:social.backdrop(self)
+		for b in _buddies:
+			if b==_held or b.use_time>0. or social.front.has(b) or social.hidden.has(b):continue
+			if _in_show(b)!=foreground:continue
 			_draw_actor(b)
 	for b in social.front:
-		if not social.hidden.has(b):_draw_actor(b)
+		if b!=_held and not social.hidden.has(b):_draw_actor(b)
 	social.draw(self)
 	if _held != null:
 		_draw_actor(_held)

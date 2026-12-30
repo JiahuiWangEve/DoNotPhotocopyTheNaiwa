@@ -199,6 +199,13 @@ func _classic(game):
 	game.queue_redraw()
 	await _frames(2)
 	check(game._album_story()==-1 and not game.hits.has("replay"),"manual snapshots stay static")
+	item.encounter="ear"
+	item.title="左耳进，右耳出"
+	item.story=-1
+	item.actors=[13.,6.]
+	game._load_photo()
+	await _frames(2)
+	check(game.album_texture!=null and not game.hits.has("replay") and game.hits.has("copy"),"retired encounters keep the original still")
 	game.cfg.album[game.album_index]=original
 	game.queue_redraw()
 

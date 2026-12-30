@@ -39,9 +39,13 @@ func _expect(kind:String,pets:Array,slot:=-1) -> bool:
 	return true
 
 func _pairs_and_variants() -> void:
+	var retired:=_cast([13,6],false)
+	for i in 2:
+		for manual in [true,false]:
+			_check(not s.social.start(s,retired[i],retired[1-i],manual),"retired bunny and bean encounter")
 	# Drag direction is significant for the older alternate endings.
 	for row in [
-		["ear",1,13,6],["wings",1,0,9],["shadow",1,11,15],["context",1,18,9],
+		["wings",1,0,9],["shadow",1,11,15],["context",1,18,9],
 		["mute",0,13,9],["crow",0,9,13],["forgery",1,7,0],
 		["shell",1,17,3,5],["fake",0,3,17],["dad",1,9,2,0],["nest",1,9,2],
 		["swallow",0,7,5],["snack",0,5,7],["stop",1,18,11],["fountain",0,18,11]
@@ -182,6 +186,6 @@ func _run() -> void:
 		if s.social.ACTS[kind] in [s.social.Comedy,s.social.Sequels,s.social.Spectacle]:
 			_check(discoveries.has(kind),"no discovery for "+kind)
 			if discoveries.has(kind):checked+=1
-	_check(checked==26,"expected 26 discoveries")
+	_check(checked==25,"expected 25 discoveries")
 	print("ANTICS RULES: ",checked," new acts, ",discoveries.size()-checked," alternate endings, ",failures," failures")
 	quit(1 if failures else 0)

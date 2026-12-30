@@ -99,7 +99,7 @@ func _purify_pass(roam:bool,heal:bool):
 	for frame in 225:
 		if e.has("resolve"):break
 		_check(s._passing(god,group[1]) and s._passing(group[1],god),"pass in both directions")
-		_check(not s._passing(target,group[1]),"angry guest stays solid")
+		_check(s._passing(target,group[1]) and s._passing(group[1],target),"both purify participants pass bystanders")
 		_step()
 		if s._alpha_contact(god,group[2]).x>0.:crossed=true
 	_check(crossed and e.has("resolve"),"passed through a body and reached the guest")
@@ -112,7 +112,7 @@ func _purify_pass(roam:bool,heal:bool):
 	for frame in 70:
 		_step()
 		if not s.social.active.has(god):break
-	_check(not s._passing(god,group[1]) and not s._purifying(god),"restore contacts after finish or cancel")
+	_check(not s._passing(god,group[1]) and not s._passing(target,group[1]),"restore contacts after finish or cancel")
 
 func _manual_interactions():
 	for data in [["stack",7,17],["fountain",18,1],["slap",5,11],["swat",2,11],["lift",0,15],["fake",17,3],["quantum",6,6],["rain",7,18],["stare",0,0],["loading",18,0]]:
@@ -134,7 +134,7 @@ func _manual_interactions():
 	_scan_at(8.,true)
 	_check_event("online",whales)
 	_check(whales[0].mood.mode=="happy","online finale")
-	_check(s.social.TITLES.size()==73,"all 32 new encounters registered")
+	_check(s.social.TITLES.size()==72,"all current encounters registered")
 
 func _run():
 	s=load("res://scripts/stage.gd").new()

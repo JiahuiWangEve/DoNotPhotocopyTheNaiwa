@@ -15,7 +15,7 @@ const HEADROOM := {
 	"fake":146., "toilet":156., "rain":154., "lift":172., "charge":166.,
 	"loading":142., "stare":125., "online":135., "fountain":218., "nursery":151.,
 	"loaf":149., "bounce":168., "duel":158., "purify":172., "giggles":132.,
-	"ear":145., "mute":147., "wings":184., "liquid":182., "shadow":185.,
+	"mute":147., "wings":184., "liquid":182., "shadow":185.,
 	"forgery":123., "shell":110., "coffee":140., "reverse":156., "belly":155.,
 	"dad":150., "swallow":159., "catch":148., "context":182., "think":161.,
 	"missing":139., "overload":140., "stop":142., "photobomb":166.,

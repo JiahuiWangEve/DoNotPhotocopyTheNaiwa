@@ -21,6 +21,35 @@ func _check(ok:bool, message:String):
 		failures+=1
 		printerr("FAIL ",message)
 
+func _foreground(skit:bool):
+	stage.reset_session()
+	stage.social.enabled=true
+	stage.sync_cast([2,6,0],[])
+	var egg=stage._buddies[0]
+	var walker=stage._buddies[2]
+	for i in 3:
+		var b=stage._buddies[i]
+		b.x=180.+140.*i
+		b.floor_y=320.
+		stage._pose(b)
+	if skit:
+		walker.motion=.1
+		stage.replay(2)
+		walker.motion=0.
+		_check(egg in stage._actors and walker not in stage._actors,"skit includes passer")
+	else:
+		_check(stage.social.begin(stage,"bowling",[egg,stage._buddies[1]],true),"bowling start")
+	var before:=await _render()
+	walker.x=egg.x
+	stage._pose(walker)
+	var after:=await _render()
+	var pos:=Vector2i(egg.center)
+	_check(stage._solid(walker,walker.to_pixel*egg.center),"passer misses test pixel")
+	_check(stage._actor_at(egg.center)==egg,"click and draw order differ")
+	var original:=before.get_pixelv(pos)
+	var visible:=after.get_pixelv(pos)
+	_check(original.a>.98 and absf(original.b-visible.b)<.01 and absf(original.g-visible.g)<.01,"passer covered performer")
+
 func _run():
 	if "--verify" not in OS.get_cmdline_user_args() or DisplayServer.get_name()=="headless":
 		quit(2)
@@ -68,6 +97,8 @@ func _run():
 				_check(frame.get_region(zone).get_data()==before.get_region(zone).get_data(),test+" shadow on egg")
 				_check(frame.get_pixel(430,y).a<.02,test+" stale floor shadow")
 		stage.social.front.erase(actor)
-	print("SHADOW TEST: 5 cases, failures ",failures)
+	await _foreground(false)
+	await _foreground(true)
+	print("SHADOW TEST: 5 shadows, 2 foreground cases, failures ",failures)
 	vp.free()
 	quit(1 if failures else 0)

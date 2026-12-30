@@ -196,6 +196,7 @@ func _run() -> void:
 	_step()
 	baseline=_state()
 	_reject("unknown",[5,7])
+	_reject("ear",[13,6])
 	_reject("snack",[])
 	_reject("snack",[-1,7])
 	_reject("snack",[5,9999])
