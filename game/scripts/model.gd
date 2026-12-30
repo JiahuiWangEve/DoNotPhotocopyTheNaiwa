@@ -546,6 +546,12 @@ func _restore_furniture(d:Dictionary, version:=SAVE_VERSION) -> void:
 	var positions:Variant=ui.get("furniture_positions")
 	d.placed=_ids(d.placed,d.owned,MAX_FURNITURE,true)
 	ui.furniture_positions=_furniture_positions(positions,d.owned,ui.space)
+	# The full-screen playground borrows the inventory, never a desktop layout.
+	var play:Dictionary=ui.playground_layout if ui.get("playground_layout") is Dictionary else {}
+	ui.playground_layout={
+		"placed":_ids(play.placed if play.get("placed") is Array else [],d.owned,MAX_FURNITURE,true),
+		"positions":_furniture_positions(play.get("positions"),d.owned,3)
+	}
 	ui.furniture_layouts={}
 	for space in SPACES:
 		if space==ui.space:continue

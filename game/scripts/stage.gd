@@ -205,6 +205,8 @@ var _height := 200.0
 var _ground := 194.0
 var _roam := false
 var ui_block:=Rect2()
+var playground:=false
+const ROAM_PROP_SIZE:=128.
 var dock_block:=Rect2()
 var _right := 448.0
 # Main supplies the live avatar bounds in stage coordinates, including
@@ -501,7 +503,7 @@ func _layout() -> void:
 	var x := gap * 0.5
 	var actor_idx := 0
 	var prop_idx := 0
-	var side := 128. if _roam else minf(128.0 * factor, _right / maxi(pcount, 1) - 3.0)
+	var side := ROAM_PROP_SIZE if _roam else minf(128.0 * factor, _right / maxi(pcount, 1) - 3.0)
 	if separate:
 		for i in pcount:
 			var px:=(_width-106. if _roam else _right)*(i+.5)/pcount-side*.5
@@ -838,23 +840,33 @@ func _prop_floor(i:int) -> float:
 
 func _prop_obstacles() -> Array[Rect2]:
 	# Keep the corner free even if the player starts a timer after placement.
-	var blocked:Array[Rect2]=[Rect2(_width-106.,_height-156.,106.,156.)]
+	var blocked:Array[Rect2]=[]
+	if not playground:blocked.append(Rect2(_width-106.,_height-156.,106.,156.))
 	return blocked
 
 
+func placement_box(id:int, center:Vector2) -> Rect2:
+	var size:=Vector2.ONE*ROAM_PROP_SIZE
+	return Rect2(_fit_position(id,size,center-size*.5,_prop_boxes),size)
+
+
 func _free_position(i:int, wanted:Vector2, occupied:Array[Rect2]) -> Vector2:
+	return _fit_position(_furniture[i],_prop_boxes[i].size,wanted,occupied)
+
+
+func _fit_position(id:int, size:Vector2, wanted:Vector2, occupied:Array[Rect2]) -> Vector2:
 	# The closest free rectangle has either the requested coordinate or an
 	# obstacle edge on each axis. At most eight objects can be placed.
-	var size:=_prop_boxes[i].size
 	var low:=Vector2(0.,8.)
 	# Leave room above raised seats so even the tallest guest can use them.
-	if _furniture[i] in [0,1,2]:low.y=40. if _furniture[i]!=1 else 64.
+	if id in [0,1,2]:low.y=40. if id!=1 else 64.
 	var high:=Vector2(_width-size.x,_ground-size.y*.955).max(low)
-	if _furniture[i]==7:
+	if id==7:
 		# The operator stands to the right of the CRT, past its keyboard.
 		high.x=maxf(0.,high.x-52.)
-		occupied=occupied.duplicate()
-		occupied[0]=occupied[0].grow_individual(52.,0.,0.,0.)
+		if not playground:
+			occupied=occupied.duplicate()
+			occupied[0]=occupied[0].grow_individual(52.,0.,0.,0.)
 	var desired:=wanted.clamp(low,high)
 	var xs:Array[float]=[desired.x]
 	var ys:Array[float]=[desired.y]
@@ -1495,7 +1507,7 @@ func _work_x(b: Buddy, index: int) -> float:
 	# Keep the worker's left flank at the keyboard, not over the screen.
 	var area := _prop_rect(index)
 	var x:=area.position.x + area.size.x * 0.578 + b.size.x * 0.47
-	if _roam and _prop_floor(index)>_height-156.:
+	if _roam and not playground and _prop_floor(index)>_height-156.:
 		x=minf(x,_width-106.-b.size.x*.5)
 	return _fit_x(b,x)
 
@@ -3210,13 +3222,16 @@ func _pose(b: Buddy) -> void:
 
 
 func _prop_rect(i:int)->Rect2:
-	var rect:=_prop_boxes[i]
-	if _furniture[i]==7:
+	return prop_art_rect(_furniture[i],_prop_boxes[i],_prop_floor(i))
+
+
+func prop_art_rect(id:int,rect:Rect2,floor_y:float)->Rect2:
+	if id==7:
 		var h:=rect.size.x*391.0/448.0
 		rect.position.y+=rect.size.y*0.955-h
 		rect.size.y=h
-	elif _props.size()>_furniture[i] and _props[_furniture[i]] and _props[_furniture[i]].get_width()==448:
-		rect.position.y = _prop_floor(i) - rect.size.y * (425.0 / 448.0)
+	elif _props.size()>id and _props[id] and _props[id].get_width()==448:
+		rect.position.y = floor_y - rect.size.y * (425.0 / 448.0)
 	return rect
 
 
@@ -3327,6 +3342,8 @@ var _portrait_prop:=-1
 func _draw() -> void:
 	if not _ready_for_stage:
 		return
+	if playground:
+		draw_rect(Rect2(-1,-1,_width+2,_height+2),Color("f6f1e8"))
 	if _portrait and not social.events.is_empty() and social.events[0].kind=="photobomb":
 		social.draw(self)
 		return

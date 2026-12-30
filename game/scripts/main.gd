@@ -259,10 +259,11 @@ func _make_stage(masks:Dictionary={}) -> Stage:
 	scene.process_priority=-1
 	add_child(scene)
 	scene.expressions=atlas.expressions
-	if not playground:
-		scene.set_furniture_layout(cfg.furniture_positions)
-		scene.furniture_moved.connect(_save_layout)
-		scene.choose_source.connect(_use)
+	scene.playground=playground
+	scene.set_furniture_layout(cfg.playground_layout.positions if playground else cfg.furniture_positions)
+	scene.furniture_moved.connect(_save_layout)
+	if playground:scene.z_index=-1
+	else:scene.choose_source.connect(_use)
 	scene.setup(atlas.pets,atlas.props,atlas.printer,ui_font,masks)
 	scene.touched.connect(_touched)
 	scene.story.connect(_story)
@@ -276,6 +277,9 @@ func _enter_playground():
 	step_hold=""
 	note_time=0.
 	playground=true
+	play_tab_time=6.
+	play_shelf=false
+	play_item=-1
 	show_panel=false
 	desktop_stage=stage
 	desktop_stage.hide()
@@ -297,6 +301,11 @@ func _enter_playground():
 
 func _leave_playground():
 	if not playground:return
+	if stage.drag_prop_active:_save_layout()
+	play_item=-1
+	play_shelf=false
+	play_tab_time=0.
+	hits.clear()
 	stage.hide()
 	stage.process_mode=Node.PROCESS_MODE_DISABLED
 	stage.queue_free()
@@ -315,6 +324,87 @@ func _leave_playground():
 	_flag()
 	_window_layer()
 	_update_pointer()
+
+func _play_input_block()->Rect2:
+	# The stage gets input before its parent. A pending drop must never
+	# pick up a pet or the piece of furniture underneath the preview.
+	if play_item>=0:return Rect2(0,0,width,top+200)
+	return _play_bounds()
+
+func _play_shelf_changed():
+	hits.clear()
+	stage.ui_block=_play_input_block()
+	queue_redraw()
+
+func _toggle_shelf():
+	if stage._held!=null or stage.drag_prop_index>=0:return
+	play_item=-1
+	play_shelf=not play_shelf
+	play_tab_time=0. if not play_shelf else 2.
+	_play_shelf_changed()
+
+func _place_play_item(point:Vector2):
+	var placed:Array=cfg.playground_layout.placed
+	if play_item not in d.owned or placed.size()>=model.MAX_FURNITURE:return
+	var rect:Rect2=stage.placement_box(play_item,point)
+	var relative:=rect.get_center()/Vector2(width,top+200)
+	placed.append(play_item)
+	var key:String=stage._prop_keys(placed).back()
+	cfg.playground_layout.positions[key]=[relative.x,relative.y]
+	play_item=-1
+	_sync_cast()
+	_play_shelf_changed()
+	_save_layout()
+
+func _store_play_item(id:int):
+	var placed:Array=cfg.playground_layout.placed
+	var slot:=placed.rfind(id)
+	if slot<0:return
+	cfg.playground_layout.positions.erase(stage._prop_keys(placed)[slot])
+	placed.remove_at(slot)
+	_sync_cast()
+	queue_redraw()
+	_save_layout()
+
+func _play_input(event:InputEvent):
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode==KEY_B:_toggle_shelf()
+		elif event.keycode==KEY_F8:_leave_playground()
+		elif event.keycode==KEY_ESCAPE:
+			if play_item>=0:
+				play_item=-1
+				_play_shelf_changed()
+			elif play_shelf:_toggle_shelf()
+			else:_leave_playground()
+		else:return
+	elif event is InputEventMouseMotion:
+		if play_item<0:return
+		play_point=event.position
+		queue_redraw()
+	elif event is InputEventMouseButton:
+		var id:=_hit(event.position)
+		var inside:=_play_bounds().has_point(event.position)
+		if event.button_index==MOUSE_BUTTON_RIGHT and event.pressed:
+			if play_item>=0:
+				play_item=-1
+				_play_shelf_changed()
+			elif id.begins_with("play_prop"):_store_play_item(int(id.trim_prefix("play_prop")))
+			elif play_shelf:_toggle_shelf()
+			else:_leave_playground()
+		elif event.button_index==MOUSE_BUTTON_LEFT:
+			if play_item>=0 and not inside:
+				# Both dragging a thumbnail out and clicking a destination work.
+				_place_play_item(event.position)
+			elif not event.pressed or not inside:return
+			elif id in ["play_open","play_close"]:_toggle_shelf()
+			elif id.begins_with("play_prop") and cfg.playground_layout.placed.size()<model.MAX_FURNITURE:
+				var chosen:=int(id.trim_prefix("play_prop"))
+				play_item=-1 if chosen==play_item else chosen
+				play_point=event.position
+				_play_shelf_changed()
+		else:return
+	else:return
+	get_viewport().set_input_as_handled()
 
 func _screen_area(screen:int)->Rect2i:
 	if playground:return Rect2i(DisplayServer.screen_get_position(screen),DisplayServer.screen_get_size(screen))
@@ -379,6 +469,7 @@ func _configure():
 	var avatar:=avatar_rect()
 	stage.nursery_box=Rect2() if dock_hidden() else Rect2(avatar.position-stage.position,avatar.size)
 	stage.ui_block=Rect2(panel_x,panel_y,864,510) if show_panel and roam else Rect2()
+	if playground:stage.ui_block=_play_input_block()
 	stage.dock_block=dock_rect() if roam and not dock_hidden() else Rect2()
 
 func _restore_cast(offline:int):
@@ -501,7 +592,7 @@ func _sync_cast():
 	while cfg.cast.size()>model.MAX_ROAM_CAST: cfg.cast.pop_back()
 	if cfg.cast.is_empty(): cfg.cast.append(0)
 	_align_traits()
-	stage.sync_cast(cfg.cast.slice(0,cfg.limit), [] if playground else d.placed, cfg.cast_traits.slice(0,cfg.limit))
+	stage.sync_cast(cfg.cast.slice(0,cfg.limit), cfg.playground_layout.placed if playground else d.placed, cfg.cast_traits.slice(0,cfg.limit))
 
 func _save_layout():
 	if not testing and not shutting_down: model.save()
@@ -809,6 +900,12 @@ func _process(delta):
 		return
 	var vp:=Vector2(mouse-get_window().position)*Vector2(get_window().content_scale_size)/Vector2(get_window().size)
 	hovered=vp
+	if playground and not play_shelf:
+		var visible_before:=play_tab_time>0.
+		if stage._held==null and stage.drag_prop_index<0 and (vp.y<=5. or _play_bounds().has_point(vp)):
+			play_tab_time=2.5
+		else:play_tab_time=maxf(0.,play_tab_time-delta)
+		if visible_before!=(play_tab_time>0.):_play_shelf_changed()
 	var h:=_hit(vp)
 	if h!=hover:
 		hover=h
@@ -848,9 +945,7 @@ func _hit(pos:Vector2)->String:
 func _input(e):
 	if shutting_down or not stage: return
 	if playground:
-		if (e is InputEventKey and e.pressed and not e.echo and e.keycode in [KEY_ESCAPE,KEY_F8]) or (e is InputEventMouseButton and e.pressed and e.button_index==MOUSE_BUTTON_RIGHT):
-			get_viewport().set_input_as_handled()
-			_leave_playground()
+		_play_input(e)
 		return
 	if release_open:
 		if e is InputEventKey and e.pressed and not e.echo:
@@ -1311,7 +1406,8 @@ func _activate(id:String,shift:=false):
 				d[id]=not d[id]
 				if d[id]: d["auto_next" if id=="overtime" else "overtime"]=false
 			"start":model.start_focus()
-			"pause":d.paused=not d.paused
+			"pause","watch_toggle","focus_tomato":
+				if d.focus_owned and d.phase!="idle":d.paused=not d.paused
 			"break":model.start_break()
 			"skip":model.skip_timer()
 			"stop":model.stop_timer()

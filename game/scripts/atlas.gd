@@ -14,6 +14,7 @@ var poses_by_name:Dictionary={}
 var props: Array = []
 var printer: Texture2D
 var tomato: Texture2D
+var tomato_paused: Texture2D
 var icon: Texture2D
 
 func _sprite(img: Image, keyed: bool, gilded: bool = false, clean_feet: bool = false) -> Texture2D:
@@ -167,4 +168,5 @@ func setup():
 		props.append(load("res://assets/props/desk3d.png" if i==7 else "res://assets/props/%d3d.png" % i))
 	printer = load("res://assets/props/printer3d.png")
 	tomato = load("res://assets/props/tomato3d.png")
+	tomato_paused = load("res://assets/props/tomato_paused.png")
 	icon = load("res://assets/milky-icon.png")

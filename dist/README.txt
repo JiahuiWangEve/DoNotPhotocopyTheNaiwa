@@ -1,5 +1,5 @@
 Milkyfrog   /   Please Don't Photocopy Milkyfrog
-Windows x64, version 1.9.8
+Windows x64, version 1.9.9
 
 Extract the entire archive and open Milkyfrog.exe. Keep MilkyDesk.exe beside it for click-through in empty areas, the system tray and the startup shortcut. No installation or internet connection is needed. Choose EN at the bottom of the sidebar for English.
 
@@ -61,7 +61,11 @@ Focus, Album and Playground
 
 Open Shop and choose Tools to unlock Focus for 25 coins, Album for 40 or Playground for 25. Each unlock lasts for the current save. Focus and Album appear in the sidebar.
 
-Choose Playground in Shop under Tools to play full screen with the pets currently on your desktop. Clicks on the background stay in the game. Press Esc or right-click to return to your previous layout and furniture.
+Choose Playground in Shop under Tools to play full screen with the pets currently on your desktop. Clicks on the background stay in the game.
+
+Press B or move to the top edge and click Furniture. Drag an owned piece out of the shelf, or select it and click a spot. You can place up to eight pieces, including repeats. Right-click a thumbnail to put one away. Hold Shift to drag furniture behind a pet. The playground remembers its own layout. Esc or right-click cancels placement, closes the shelf or returns to your desktop.
+
+While timing, click the tomato on the dock to pause or resume. Click the time to open Focus. The large tomato also pauses and resumes the timer.
 
 Focus defaults to 25 minutes of work, a 5-minute break and a 15-minute break every fourth session. Every five accumulated minutes of focus earn 2 coins and advance breeding by one minute. If breeding is paused, the extra time is saved until you resume. Choose automatic cycles or count up after focus. The clock disappears from the dock when the timer stops.
 

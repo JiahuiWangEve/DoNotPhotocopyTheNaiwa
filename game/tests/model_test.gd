@@ -72,6 +72,7 @@ func _init() -> void:
 	_test_encounters()
 	_test_furniture()
 	_test_furniture_layouts()
+	_test_playground_layout()
 	_test_spaces()
 	_test_traits()
 	_test_migration()
@@ -534,6 +535,42 @@ func _test_furniture_layouts() -> void:
 	check(m.data.ui.furniture_positions=={"7":1.},"bound and validate legacy coordinates")
 	check(m.switch_space(3) and m.data.placed==[7,7,8,8,8,8,8,8] and m.data.ui.furniture_positions=={"7":[1.,0.],"8":.83},"bound and validate inactive coordinates and placement")
 	check(m.switch_space(0) and m.data.placed==[8],"bad inactive layout recovers safely")
+
+func _test_playground_layout() -> void:
+	var m:=Model.new()
+	var empty:={"placed":[],"positions":{}}
+	check(m.data.ui.playground_layout==empty,"new playground starts empty")
+	var desktop:={"7":[.14,.64],"8":[.68,.42]}
+	m._restore({"version":6,"playground_owned":true,"owned":[7,8],"placed":[7,8],
+		"ui":{"space":3,"furniture_positions":desktop.duplicate(true)}})
+	check(m.data.ui.playground_layout==empty,"older playground does not inherit roaming furniture")
+	var layout:={"placed":[8,7,8],"positions":{"8":[.36,.17],"7":[.68,.79],"8:1":[.81,.27]}}
+	m.data.ui.playground_layout=layout.duplicate(true)
+	var path:=ProjectSettings.globalize_path("res://tests/playground-layout-%d-%d.tmp"%[OS.get_process_id(),Time.get_ticks_usec()])
+	m._path=path
+	check(m.save(),"save playground along with desktop")
+	m.setup(path)
+	check(m.data.ui.playground_layout==layout,"restore duplicate furniture with distinct 2D positions")
+	for space in [1,0,3]:
+		check(m.switch_space(space) and m.data.ui.playground_layout==layout,"playground independent of desktop mode %d"%space)
+	m.data.ui.playground_layout.placed.clear()
+	m.data.ui.playground_layout.positions["8"][0]=.93
+	check(m.data.placed==[7,8] and m.data.ui.furniture_positions==desktop,"editing playground does not move desktop props")
+	check(m.save(),"save cleared playground")
+	m.setup(path)
+	check(m.data.ui.playground_layout.placed.is_empty() and m.data.placed==[7,8],"empty playground stays empty after relaunch")
+	for suffix in ["",".bak",".new"]:
+		if FileAccess.file_exists(path+suffix):DirAccess.remove_absolute(path+suffix)
+	for bad in [null,[],{"placed":"8","positions":[]}]:
+		m.setup("")
+		m._restore({"version":Model.SAVE_VERSION,"playground_owned":true,"ui":{"playground_layout":bad}})
+		check(m.data.ui.playground_layout==empty,"invalid playground layout defaults to an empty room")
+	m.setup("")
+	m._restore({"version":Model.SAVE_VERSION,"playground_owned":true,"owned":[7,8],"ui":{"space":1,
+		"playground_layout":{"placed":[0,"7",7,7,8,null,8,8.5,8,8,8,8,7],
+			"positions":{"7":[1.3,-.2],"7:1":[.15,.82],"8":[null,.2],"8:1":[true],"8:8":[.3,.5],"0":[.5,.5]}}}})
+	check(m.data.ui.playground_layout.placed==[7,7,8,8,8,8,8,8],"only eight owned playground props, including copies")
+	check(m.data.ui.playground_layout.positions=={"7":[1.,0.],"7:1":[.15,.82]},"validate playground coordinates independently of strip space")
 
 func _test_spaces() -> void:
 	var m:=Model.new()

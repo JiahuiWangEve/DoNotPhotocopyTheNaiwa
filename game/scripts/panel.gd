@@ -51,6 +51,10 @@ var hover := ""
 var page := 0
 var show_panel := true
 var playground:=false
+var play_shelf:=false
+var play_tab_time:=0.
+var play_item:=-1
+var play_point:=Vector2.ZERO
 var selected := 0
 var family_pick := -1
 var trait_target := -1
@@ -224,7 +228,7 @@ func _draw():
 	if not d or not stage: return
 	hits.clear()
 	if playground:
-		draw_rect(Rect2(-1,-1,width+2,top+202),Color("f6f1e8"))
+		_draw_play_shelf()
 		return
 	if dock_hidden() or (cfg.space==3 and get("taking_shot")):return
 	if show_panel:
@@ -258,6 +262,56 @@ func _draw():
 		var pos := Vector2((width-span)/2,top+3)
 		box(Rect2(pos,Vector2(span,37)),INK,18,Color.TRANSPARENT,0,2)
 		label(notice,pos.x+10,pos.y+18,15,PAPER,span-20,true,true)
+
+func _play_bounds()->Rect2:
+	if not play_shelf:
+		return Rect2(roundf(width*.5)-64,12,128,37) if play_tab_time>0. else Rect2()
+	var w:=maxi(420,26+68*d.owned.size())
+	return Rect2(roundf((width-w)*.5),12,w,132)
+
+func _draw_play_shelf():
+	var bar:=_play_bounds()
+	if not bar.has_area():return
+	if not play_shelf:
+		keycap(bar,PAPER,hover=="play_open",16)
+		label(tx("家具","Furniture"),bar.position.x+7,30,15,INK,83,true,true)
+		well(Rect2(bar.end.x-35,19,24,23),MILK,6)
+		display("B",Rect2(bar.end.x-35,19,24,23),14,GREEN)
+		hits.play_open=bar
+		return
+	var placed:Array=cfg.playground_layout.placed
+	var full:bool=placed.size()>=model.MAX_FURNITURE
+	surface(bar,PAPER,Finish.SHELL,22)
+	var x:=bar.position.x+19
+	label(tx("家具  %d / %d","Furniture  %d / %d")%[placed.size(),model.MAX_FURNITURE],x,38,16,INK,114,false,true)
+	var hint:=tx("拖出摆放 · 右键收回","Drag out · Right-click to store")
+	if full:hint=tx("已放满 · 右键收回","Full · Right-click to store")
+	elif play_item>=0:hint=tx("点空地摆放 · 右键取消","Click to place · Right-click to cancel")
+	label(hint,x+116,38,14,RED if full else GREEN,bar.size.x-204,true)
+	var close:=Rect2(bar.end.x-47,24,31,28)
+	keycap(close,WHITE,hover=="play_close",9)
+	ico("close",close.get_center().x,38,15)
+	hits.play_close=close
+	var start:=roundf((width-68*d.owned.size())*.5)
+	for index in d.owned.size():
+		var id:int=d.owned[index]
+		var key:="play_prop%d"%id
+		var slot:=Rect2(start+index*68+3,61,62,70)
+		if id==play_item or hover==key:keycap(slot,SUN if id==play_item else WHITE,false,10)
+		else:well(slot,MILK,10)
+		art(atlas.props[id],Rect2(slot.position+Vector2(6,4),Vector2(50,44)))
+		label(model.prop_name(id),slot.position.x+2,slot.end.y-12,13,INK,58,true,true)
+		var count:=placed.count(id)
+		if count:
+			var center:=Vector2(slot.end.x-5,slot.position.y+5)
+			draw_circle(center,10,LCD,true,-1.,true)
+			display(str(count),Rect2(center-Vector2(9,9),Vector2(18,18)),13,GLOW)
+		hits[key]=slot
+	if play_item>=0 and not bar.has_point(play_point):
+		var box_rect:Rect2=stage.placement_box(play_item,play_point)
+		var art_rect:Rect2=stage.prop_art_rect(play_item,box_rect,box_rect.position.y+box_rect.size.y*.955)
+		shadow(box_rect.get_center().x,box_rect.end.y-6,47,6.)
+		draw_texture_rect(atlas.props[play_item],art_rect,false,Color(1.,1.,1.,.75))
 
 func dock_rect() -> Rect2:
 	# The toolbar stays put when the timer appears or finishes.
@@ -310,9 +364,11 @@ func _dock():
 	if d.focus_owned and d.phase!="idle":
 		var row:=Rect2(x+6,y+81,80,28)
 		surface(row,LCD.lightened(.11) if hover=="watch" else LCD,Finish.GLASS,10)
-		art(atlas.tomato,Rect2(x+10,y+84,22,22))
+		if hover=="watch_toggle":draw_circle(Vector2(x+20,y+95),12,LCD.lightened(.25),true,-1.,true)
+		art(atlas.tomato_paused if d.paused else atlas.tomato,Rect2(x+9,y+84,22,22))
 		display(watch(),Rect2(x+32,y+81,51,28),17,SUN if d.paused else GLOW)
-		hits["watch"]=row
+		hits["watch_toggle"]=Rect2(row.position,Vector2(26,28))
+		hits["watch"]=Rect2(x+32,y+81,54,28)
 	var yy:=shell.end.y-14.
 	for i in 3:
 		if i==1 and not d.album_owned: continue
@@ -512,7 +568,9 @@ func _recipes():
 func _focus():
 	var idle:bool = d.phase=="idle"
 	shadow(265,197,58,14)
-	art(atlas.tomato,Rect2(205,91,117,117))
+	var tomato:=Rect2(205,91,117,117)
+	art(atlas.tomato_paused if d.paused and not idle else atlas.tomato,tomato)
+	if not idle:action("focus_tomato",tomato)
 	surface(Rect2(338,79,280,136),LCD,Finish.GLASS,22)
 	label(phase_label(),350,104,15,GLOW,256,true,true)
 	display(watch(),Rect2(344,110,268,69),60)
@@ -813,7 +871,7 @@ func _tools():
 			tx("点「重演」，让原班演员在照片里再演一次。","Replay the original cast in your last 60 photos.")],
 		["playground",model.PLAYGROUND_COST,tx("游乐场","Playground"),
 			tx("全屏和奶家人玩，随便点都不会碰到桌面。","Play full screen without clicking the desktop."),
-			tx("按 Esc 或点右键返回。","Press Esc or right-click to return.")]
+			tx("移到屏幕顶端或按 B 布置家具，Esc 返回。","Top edge or B for furniture. Esc to return.")]
 	]
 	for i in tools.size():
 		var row:Array=tools[i]
