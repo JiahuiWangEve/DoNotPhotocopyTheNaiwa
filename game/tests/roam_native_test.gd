@@ -54,7 +54,9 @@ func run():
 	game.d.owned.append(7)
 	game.note_time=0.
 	game._flag()
-	game._goto(6)
+	check(game.model.unlock_space(3),"unlock desktop roaming")
+	game._goto(3)
+	game._activate("shop_scenes")
 	game._activate("space3")
 	game.d.placed=[7]
 	game._sync_cast()
@@ -107,7 +109,8 @@ func run():
 		if turn%4==1:print("Layer cycle ",turn+1,"/14, helper=",game.desk_ready)
 	check(moved_open>80. and moved_folded>80.,"rolling with menu open and closed")
 	print("14 layer switches, tray opens=",tray_opens,", motion open/folded=",moved_open,"/",moved_folded,", sampled frames=",frames,", longest sampled frame ms=",longest_frame,", cycle ms=",Time.get_ticks_msec()-started)
-	game._goto(6)
+	game._goto(3)
+	game._activate("shop_scenes")
 	game._activate("space1")
 	check(not stage._roam,"left full desktop roaming")
 	check_no_icon_files(folder)

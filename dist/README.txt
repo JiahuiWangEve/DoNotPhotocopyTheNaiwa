@@ -1,5 +1,5 @@
 Milkyfrog   /   Please Don't Photocopy Milkyfrog
-Windows x64, version 1.9.9
+Windows x64, version 1.10.0
 
 Extract the entire archive and open Milkyfrog.exe. Keep MilkyDesk.exe beside it for click-through in empty areas, the system tray and the startup shortcut. No installation or internet connection is needed. Choose EN at the bottom of the sidebar for English.
 
@@ -7,7 +7,7 @@ Your first minute
 
 Milkyfrog and Milky Rooster are already paired. Give them a minute to meet Milk Angel. Click a pet to make it jump and react. One click is enough to make Milkyfrog laugh.
 
-Hover over the portrait ring on the right to check the time left. Click it to open the Nursery. Click either parent to change it, or drag a pet onto the ring. You keep both parents and can pick the same one twice. Try two roosters for a Milky Egg.
+Hover over the portrait ring on the widget to check the time left. Click it to open the Nursery. Click either parent to change it, or drag a pet onto the ring. You keep both parents and can pick the same one twice. Try two roosters for a Milky Egg.
 
 Choose Try a new pair to look for a new species. Recipes lists 20 pairings across 14 species. Unlisted pairs produce a copy of either parent. Choose Clone for an exact copy.
 
@@ -18,6 +18,16 @@ Your first three discoveries take one minute each. The next three take 10, 20 an
 You can rush from the very first job. The first skip costs one coin per 30 seconds, rounded up. The rate doubles with each skip on the same job and resets for the next job. Each skip covers up to 15 minutes. With 15 minutes or less left, choose Finish now. A full minute on your first job costs 2 coins.
 
 You start with 35 coins and earn one per minute, plus 20 for a discovery or 32 for a repeat.
+
+Windows, tips and messages
+
+Drag the title bar to move the panel. Double-click the title bar or click the square in the upper right to maximize or restore it. Drag any corner to change its width and height. Esc takes you back one step at a time, restores a maximized panel, then folds it.
+
+Drag the four dots at the top of the widget to move it on its own. Drag any corner to resize it proportionally. In Corner and Horizontal walk, hold Shift while dragging the dots to move the whole row of pets. The panel, widget and pets each keep their own size.
+
+Click the question mark beside a page title or press F1 with the panel open to get tips for that page. Click your coins to see how to earn more. The Handbook in the sidebar lists all topics. Use the mouse wheel or left and right arrow keys to turn pages.
+
+Important notices stay until you dismiss them. These include new pets, the collection reward, offline progress and timer alerts. Click × to dismiss a notice. Open the envelope on the widget or panel to review your last 60 messages or choose Dismiss all. Rewards arrive automatically. New pet alerts wait while you focus.
 
 Family and furniture
 
@@ -39,13 +49,19 @@ In Shop, select Furniture, choose an item and click Buy & place. The plant is fr
 
 Click furniture to call the nearest pet. Drag to rearrange it. Hold Shift while dragging if a pet is in the way. When a group effect triggers, it affects all eligible pets nearby. After a pet uses the Workstation, it and its neighbors share one mood. Happy, angry and lazy are equally likely.
 
-Desktop settings
+Scenes and desktop settings
 
-Corner keeps pets in a compact group. Horizontal walk lets them move left and right along a single row. Drag the title area or the four dots on the dock to move either layout.
+Click the scene name at the top left or choose Shop → Scenes. Corner is free. Horizontal walk costs 10 coins, Full desktop roam costs 30 and Playground costs 25. Pay once per scene. Older saves keep all three desktop scenes and any previous Playground purchase.
+
+Corner keeps pets in a compact group. Horizontal walk lets them move left and right along a single row.
 
 In Full desktop roam, drag pets and furniture anywhere in the selected monitor's work area. Angry pets roll toward the nearest companion and try to knock them away. Pets in your hand or using furniture are safe from pursuit.
 
-Each layout remembers its own furniture, positions and pet limit. Purchases are shared. Corner and Horizontal walk allow up to 10 pets. Full desktop roam defaults to 10 and supports up to 30. Hold Shift while clicking the limit buttons in Full desktop roam to adjust by five. Add your extra pets in Family.
+Each desktop scene remembers its furniture, positions and pet limit. Purchases are shared. Go to Shop → Scenes and use − or + on each unlocked desktop scene's card to set its limit. Corner and Horizontal walk allow up to 10 pets. Full desktop roam defaults to 10 and supports up to 30. Hold Shift while clicking the limit buttons on that card to adjust by five. Add your extra pets in Family.
+
+Open Settings to adjust pet size or switch monitors. More settings lets you restore the default window layout, mute sounds, decide whether new pets appear automatically and use Quiet while focusing after unlocking Focus.
+
+Playground follows the same roster and has its own limit of up to 30 pets. Use its card in Shop → Scenes. Hold Shift to adjust the limit by five at a time.
 
 Turn on Hide UI and fold the panel to hide the dock. You can still click and drag furniture. Right-click a pet or double-click the tray icon to reopen the panel. Esc goes back or folds the panel. Ctrl + Alt + F9 hides or restores the entire game.
 
@@ -53,15 +69,15 @@ Behind apps keeps pets under other windows. Press Win+D to show your desktop. Do
 
 Start at login is off by default. Turning it on creates Milkyfrog.lnk in your Windows account's Startup folder. If you move the game folder, launch the game from its new location and choose Update path. Turn the option off to remove the shortcut.
 
-Milkyfrog checks GitHub Releases in the background each time it starts. If a newer version is available, you can read the release notes and decide whether to update now or later. The download starts only after you confirm. If the check fails, you can keep playing. Choose Settings → Update game to check again.
+Milkyfrog checks GitHub Releases in the background each time it starts. If a newer version is available, you can read the release notes and decide whether to update now or later. The download starts only after you confirm. If the check fails, you can keep playing. Choose Settings → Check for updates to check again.
 
 Keep the game in a writable folder. If the download stalls or fails, the game tries a mirror. It checks the file size and SHA-256 against GitHub's records before saving and restarting. If the update fails, check the message in Settings and choose Retry update.
 
 Focus, Album and Playground
 
-Open Shop and choose Tools to unlock Focus for 25 coins, Album for 40 or Playground for 25. Each unlock lasts for the current save. Focus and Album appear in the sidebar.
+Choose Shop → Tools to unlock Focus for 25 coins or Album for 40. Each unlock lasts for the current save. Focus and Album appear in the sidebar.
 
-Choose Playground in Shop under Tools to play full screen with the pets currently on your desktop. Clicks on the background stay in the game.
+Choose Shop → Scenes → Playground to play full screen with the pets currently on your desktop. Clicks on the background stay in the game.
 
 Press B or move to the top edge and click Furniture. Drag an owned piece out of the shelf, or select it and click a spot. You can place up to eight pieces, including repeats. Right-click a thumbnail to put one away. Hold Shift to drag furniture behind a pet. The playground remembers its own layout. Esc or right-click cancels placement, closes the shelf or returns to your desktop.
 
@@ -76,8 +92,8 @@ Saves and debugging
 The game saves automatically and credits up to eight hours of offline progress. Only the current timer runs to completion while away. To back up your game, choose Save & quit and copy the entire folder below.
 %APPDATA%\Godot\app_userdata\Milkyfrog\
 
-Enable Debug speed in Settings or press F6 with the game in focus. The 30x, 120x and 600x speeds apply to automatic jobs while the game is running. Rewards persist and speed resets on restart. Press F7 in debug mode for a group jump.
+Enable Debug speed in Settings → More settings or press F6 with the game in focus. The 30x, 120x and 600x speeds apply to automatic jobs while the game is running. Rewards persist and speed resets on restart. Press F7 in debug mode for a group jump.
 
-Reset save followed by Erase all progress permanently deletes progress, purchases, history, album photos and the old save backup. Copy important photos elsewhere first. Press Esc to cancel before confirming. Preferences and debug speed stay in place. Breeding pauses until you press Play.
+Reset save followed by Erase all progress permanently deletes progress, history, album photos and the old save backup. You keep your active desktop scene and lose other purchases. Copy important photos elsewhere first. Press Esc to cancel before confirming. Preferences and debug speed stay in place. Breeding pauses until you press Play.
 
 Fan project using supplied Milkyfrog meme art. Some full bodies and poses were completed with generative AI. AI assistance was used for development and writing. Built with Godot Engine. See Godot-LICENSES.txt for engine notices.

@@ -44,13 +44,22 @@ func furniture(i:int):
 	await click("prop_view%d"%i)
 	await click("furn%d"%i)
 
+func open_scenes():
+	if game.page!=3:await click("pg3")
+	await click("shop_scenes")
+
+func open_settings(advanced:=false):
+	if game.page!=6:await click("pg6")
+	if game.settings_more!=advanced:await click("settings_more")
+
 func filled_slots() -> void:
 	var frame:=root.get_texture().get_image()
 	for x in [280,440,740]:
 		var pixels:=0
 		for j in range(122,205,3):
 			for i in range(x-27,x+28,3):
-				var c:=frame.get_pixel(int((game.panel_x+i)*frame.get_width()/float(game.width)),int((game.panel_y+j)*frame.get_height()/float(root.content_scale_size.y)))
+				var pt:Vector2=game.body_origin+Vector2(i,j)*game.body_zoom
+				var c:=frame.get_pixelv(Vector2i(pt*Vector2(frame.get_size())/Vector2(root.content_scale_size)))
 				if c.b<0.635:pixels+=1
 		if x==740 and game.d.counts[game.model.preview()]==0:
 			check(pixels>12 and pixels<100,"unrevealed preview shows a small question mark")
@@ -93,6 +102,7 @@ func _run():
 	check(game.d.focus_owned and game.d.coins==10 and game.page==1,"buy and open focus")
 	check(game.hits.has("nursery") and not game.hits.has("watch") and not game.hits.has("shot"),"idle dock stays compact")
 	await click("pg3")
+	await click("shop_tools")
 	await click("tool_focus")
 	check(game.d.coins==10 and game.page==1,"reopen without paying twice")
 	await click("pg0")
@@ -114,6 +124,7 @@ func _run():
 	game.model.tick(game.model.copy_seconds_left())
 	check(game.d.counts[7]==1,"poo")
 	await click("pg3")
+	await click("shop_tools")
 	var coins_before:int=game.d.coins
 	await click("tool_album")
 	check(game.d.coins==coins_before-game.model.ALBUM_COST and game.d.album_owned and game.page==4,"album purchase")
@@ -394,7 +405,17 @@ func _run():
 	await click("nursery")
 	check(game.page==0 and game.show_panel,"open from dock")
 	await click("pg6")
+	check(game.hits.has_all(["settings_more","scale-","scale+","screen-","screen+","behind","fullscreen","startup","hide_ui"]) and not game.hits.has("limit+"),"everyday settings")
+	check(not game.hits.has("debug") and not game.hits.has("space3"),"advanced options and scene changes leave basic settings")
+	snap("Milkyfrog-Settings")
+	var before_screen:int=game.cfg.screen
+	await click("screen+")
+	await click("screen-")
+	check(game.cfg.screen==before_screen,"monitor selection round trip")
+	await click("settings_more")
+	check(game.hits.has_all(["restore_windows","debug","newpet","mute","quiet"]) and not game.hits.has("screen+"),"advanced settings")
 	check(not game.hits.has("debug_reset"),"reset hidden when disabled")
+	await click("settings_more")
 	check(game.startup_state==game.Startup.UNAVAILABLE,"no login integration in test profile")
 	check(not game.hits.startup.intersects(game.hits.behind),"independent desktop and login toggles")
 	await click("startup")
@@ -412,19 +433,22 @@ func _run():
 	check(not game.cfg.behind,"desktop layer off")
 	game._activate("debug_reset")
 	check(not game.reset_pending,"cannot enter reset without debug")
-	for i in 6:await click("limit+")
+	await open_scenes()
+	check(game.hits.has("cap1+") and not game.hits.has("cap3+"),"only owned scenes show capacity controls")
+	for i in 6:await click("cap1+")
 	check(game.cfg.limit==10,"limit capped at 10")
 	await click("pg2")
 	for id in game.model.BREEDABLE:
 		game.d.counts[id]=1
 		game.d.seen[id]=Time.get_date_string_from_system()
 	game.d.counts[11]=0
+	game.inbox.activate("mail_all")
 	check(game.model.set_pair(3,3),"last missing species is cat")
 	game.model._copy(false,Time.get_unix_time_from_system())
 	check(game.d.counts[18]==1 and game.cfg.cast.front()==18 and game.stage._buddies[0].id==18,"collection reward arrives on the desk")
 	game.note_time=0
 	await settle()
-	check("deepmilk" in game.notice and not game.reward_notice,"one welcome after the last discovery toast")
+	check(game.inbox._current().get("kind")=="gift" and not game.reward_notice,"persistent deepmilk card takes priority over discovery")
 	await click("pet18")
 	check(game.hits.has_all(["family_traits","clone_reward"]) and not game.hits.has("use") and not game.hits.has("use_b"),"reward offers cloning but no parent actions")
 	game.note_time=0
@@ -486,7 +510,7 @@ func _run():
 	game.queue_redraw()
 	await settle()
 	snap("Milkyfrog-Ten")
-	await click("pg6")
+	await open_settings(true)
 	await click("boost1")
 	check(game.model.copy_speed()==120.0,"debug rate")
 	game.note_time=0
@@ -517,6 +541,7 @@ func _run():
 	check(game.update_status=="unsupported" and game.updater._request==null,"retry replaces the result without network access")
 	game.update_status=""
 	game.note_time=0
+	await open_settings(true)
 	await click("debug_reset")
 	check(game.reset_pending and game.hits.size()==2 and not game.stage.is_processing_input(),"modal blocks other inputs")
 	snap("Milkyfrog-Reset")
@@ -535,24 +560,42 @@ func _run():
 	game.stage._end_scene()
 	await click("debug")
 	check(game.model.copy_speed()==1.0,"debug disabled")
-	check(not game.hits.has("space2"),"mini retired")
+	await open_scenes()
+	check(game.hits.has_all(["space0","space3","tool_playground"]) and not game.hits.has("space2"),"three desktop scenes and playground, no mini")
+	game.d.coins=game.model.space_price(3)-1
 	await click("space3")
-	await click("limit+",MOUSE_BUTTON_LEFT,true)
+	check(game.cfg.space==1 and not game.model.has_space(3) and game.d.coins==game.model.space_price(3)-1,"cannot buy a scene without enough coins")
+	game.d.coins=game.model.space_price(0)+game.model.space_price(3)
+	await click("space3")
+	check(game.cfg.space==3 and game.model.has_space(3) and game.d.coins==game.model.space_price(0),"buy and enter roam")
+	await click("cap1-")
+	check(game.cfg.limits["1"]==9 and game.cfg.limit==10 and game.cfg.space==3,"adjust an inactive scene in place")
+	await click("cap1+")
+	await click("cap3+",MOUSE_BUTTON_LEFT,true)
 	check(game.cfg.limit==15,"shift adds five in roam")
-	for i in 4:await click("limit+",MOUSE_BUTTON_LEFT,true)
+	for i in 4:await click("cap3+",MOUSE_BUTTON_LEFT,true)
 	check(game.cfg.limit==30 and game.stage._buddies.size()==10,"raising to the roaming cap does not grant pets")
-	for i in 4:await click("limit-",MOUSE_BUTTON_LEFT,true)
+	for i in 4:await click("cap3-",MOUSE_BUTTON_LEFT,true)
 	check(game.cfg.limit==10,"shift removes five in roam")
-	await click("limit-")
+	await click("cap3-")
 	check(game.cfg.limit==9 and game.stage._buddies.size()==9,"roam has its own pet limit")
 	await click("collapse")
 	var expected_size:Vector2i=game.work_area.size
 	if OS.get_name()=="Windows":expected_size.y-=1
 	check(game.stage._roam and root.position==game.work_area.position and root.size==expected_size,"roam covers the workspace without triggering maximization")
 	await click("toggle")
+	await open_scenes()
 	await click("space1")
 	check(game.cfg.limit==10 and game.stage._buddies.size()==10,"corner pet limit restored")
+	await open_scenes()
 	await click("space0")
+	check(game.cfg.space==0 and game.model.has_space(0) and game.d.coins==0,"buy and enter strip")
+	await open_scenes()
+	await click("space3")
+	await open_scenes()
+	await click("space0")
+	check(game.cfg.space==0 and game.d.coins==0,"revisit scenes at no charge")
+	await open_settings()
 	var strip_limit:int=game.cfg.limit
 	await click("scale-")
 	check(game.cfg.scale==90 and game.cfg.space==0,"monitor")
@@ -562,7 +605,7 @@ func _run():
 	await click("book")
 	snap("Recipes-EN")
 	await click("back")
-	await click("pg6")
+	await open_settings(true)
 	await click("boost2")
 	await click("debug_reset")
 	snap("Reset-EN")
@@ -573,7 +616,7 @@ func _run():
 	game.stage._next_story=0.
 	game.stage._advance_scene(.05)
 	check(game.stage._scene>=0,"automatic skits still play")
-	await click("pg6")
+	await open_settings(true)
 	await click("debug_reset")
 	await click("reset_confirm")
 	check(not game.reset_pending and game.page==0 and game.cfg.cast==[0,9],"reset switches to fresh nursery")

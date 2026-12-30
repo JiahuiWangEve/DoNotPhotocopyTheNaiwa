@@ -52,8 +52,10 @@ const FURNITURE_STEP := 20
 const FOCUS_COST := 25
 const ALBUM_COST := 40
 const PLAYGROUND_COST := 25
-const SAVE_VERSION := 6
+const SAVE_VERSION := 7
 const SPACES := [0,1,3]
+const SPACE_PRICES := {0:10, 1:0, 3:30}
+const Mail = preload("res://scripts/inbox.gd")
 const REGULAR_SECONDS := 60.0 * 60.0
 const DISCOVERY_SECONDS := [60., 60., 60., 600., 1200., 1800.]
 const FRESH_COINS := 20
@@ -120,6 +122,7 @@ func _new_save() -> Dictionary:
 	var d := {
 		"version": SAVE_VERSION, "saved_at": 0.0, "lang": "zh", "coins": 35, "total": 0,
 		"counts": [], "seen": [], "touches": [], "recipes": [], "last_id": 0, "encounters": {},
+		"spaces": [1], "inbox": [],
 		"source": 0, "partner": 9, "mode": 1, "tried": {}, "progress": 0.0, "auto_print": true,
 		"other_progress": 0.0, "rush_count": 0, "quick_rush_count": 0, "focus_credit": 0.0, "banked_seconds": 0.0,
 		"focus_owned": false, "album_owned": false, "playground_owned": false, "owned": [8], "placed": [8], "traits": {},
@@ -265,6 +268,21 @@ func unlock(key: String) -> bool:
 		return false
 	data.coins -= cost
 	data[flag] = true
+	Mail.post(data,"tool",-1,key)
+	return true
+
+func has_space(space:int) -> bool:
+	return space in SPACES and space in data.spaces
+
+func space_price(space:int) -> int:
+	return SPACE_PRICES.get(space,0)
+
+func unlock_space(space:int) -> bool:
+	if space not in SPACES or has_space(space) or data.coins < space_price(space):
+		return false
+	data.coins -= space_price(space)
+	data.spaces.append(space)
+	Mail.post(data,"space",space)
 	return true
 
 func discover_encounter(kind:String) -> bool:
@@ -273,6 +291,7 @@ func discover_encounter(kind:String) -> bool:
 	if kind.is_empty() or data.encounters.has(kind):return false
 	data.encounters[kind]=false
 	data.coins+=ENCOUNTER_COINS
+	Mail.post(data,"encounter",-1,kind,ENCOUNTER_COINS)
 	return true
 
 func _discovery_duration() -> float:
@@ -340,7 +359,11 @@ func _copy(offline: bool, when: float) -> void:
 	data.counts[id] += 1
 	data.last_id = id
 	data.total += 1
-	data.coins += FRESH_COINS if fresh else REPEAT_COINS
+	var earned := FRESH_COINS if fresh else REPEAT_COINS
+	data.coins += earned
+	# Offline copies share one receipt. Keep each first meeting as well.
+	if fresh or not offline:
+		Mail.post(data,"fresh" if fresh else "repeat",id,"",earned,when)
 	if fresh: _sync_reward(when)
 	if not offline:
 		printed.emit(id, fresh)
@@ -357,6 +380,7 @@ func _sync_reward(when:float) -> void:
 		data.counts[REWARD]=1
 		reward_pending=true
 		data.seen[REWARD]=_day(when)
+		Mail.post(data,"gift",REWARD,"",0,when)
 	elif data.seen[REWARD].is_empty():
 		data.seen[REWARD]=_day(when)
 
@@ -407,8 +431,9 @@ func skip_timer() -> void:
 		"short", "long":
 			start_focus()
 
-func _finish_phase(offline: bool) -> void:
+func _finish_phase(offline: bool, when: float = 0.) -> void:
 	var finished: String = data.phase
+	Mail.post(data,"focus" if finished=="focus" else "break",-1,"",0,when)
 	if finished == "focus":
 		data.rounds += 1
 		if data.overtime:
@@ -469,7 +494,7 @@ func _advance(seconds: float, offline: bool, now: float, allow_debug := true) ->
 		if printing and data.progress >= machine_time - 1e-8:
 			_settle_jobs(offline, now - remaining)
 		if timed and data.remaining <= 1e-9:
-			_finish_phase(offline)
+			_finish_phase(offline,now-remaining)
 
 func tick(seconds: float, allow_debug := true) -> void:
 	_advance(seconds, false, Time.get_unix_time_from_system(), allow_debug)
@@ -518,6 +543,7 @@ func _restore_space(ui: Dictionary) -> void:
 		"3": _cast_limit(limits.get("3"), DEFAULT_ROAM_LIMIT, 3)
 	}
 	ui.limit = ui.limits[str(ui.space)]
+	if ui.has("play_limit"):ui.play_limit=_cast_limit(ui.play_limit,ui.limit,3)
 	if not ui.get("hide_ui") is bool: ui.hide_ui = false
 	ui.erase("icon_bounce")
 
@@ -648,9 +674,10 @@ func _restore(saved: Dictionary) -> void:
 	for id in STARTERS:
 		data.counts[id]=maxi(1,data.counts[id])
 		if data.seen[id].is_empty():data.seen[id]=Time.get_date_string_from_system()
+	var old_version:=int(saved.get("version",1))
+	Mail.restore(data,ACTIVE,SPACES)
 	# Restore the gift and any copies before validating traits and cast slots.
 	_sync_reward(Time.get_unix_time_from_system())
-	var old_version:=int(saved.get("version",1))
 	# Only pre-shop saves are eligible for a copier upgrade refund.
 	migrated=old_version<4
 	data.version=SAVE_VERSION
@@ -670,6 +697,11 @@ func _restore(saved: Dictionary) -> void:
 		if not kind is String or kind.is_empty() or not data.encounters[kind] is bool:
 			data.encounters.erase(kind)
 	_restore_space(data.ui)
+	# Before v7 all desktop layouts were included. Preserve their access
+	# independently of the full-screen playground purchase.
+	data.spaces=SPACES.duplicate() if old_version<7 else _ids(data.spaces,SPACES,SPACES.size())
+	for space in [1,data.ui.space]:
+		if space not in data.spaces:data.spaces.append(space)
 	_restore_traits(old_version)
 	if data.ui.has("stories"):
 		data.ui.stories = _ids(data.ui.stories,range(20),20) if data.ui.stories is Array else []
@@ -746,9 +778,13 @@ func setup(path: String = "user://milkyfrog.json") -> int:
 	var now := Time.get_unix_time_from_system()
 	var elapsed := clampf(now - data.saved_at, 0.0, OFFLINE_LIMIT) if data.saved_at > 0 else 0.0
 	var before: int = data.total
+	var balance: int = data.coins
+	var phase: String = data.phase
 	# A closed app can finish the current session, but cannot start new ones.
 	_advance(elapsed, true, now)
-	if reward_pending or int(saved.get("version",1))<SAVE_VERSION or data.total != before or _backup_used:
+	if data.total>before:
+		Mail.post(data,"away",data.last_id,"",data.coins-balance,now,data.total-before)
+	if reward_pending or int(saved.get("version",1))<SAVE_VERSION or data.total != before or data.phase != phase or _backup_used:
 		save()
 	return data.total - before
 
@@ -775,10 +811,11 @@ func reset_progress() -> ResetResult:
 		fresh[key]=previous[key]
 	fresh.auto_print=false
 	var ui:Dictionary={}
-	for key in ["scale","space","limit","limits","hide_ui","screen","mute","fullscreen","quiet","newpet","behind","x","y"]:
+	for key in ["scale","space","limit","limits","play_limit","hide_ui","screen","mute","fullscreen","quiet","newpet","behind","x","y","windows"]:
 		if previous.ui.has(key):ui[key]=previous.ui[key]
 	_restore_space(ui)
 	fresh.ui=ui
+	if ui.space!=1:fresh.spaces.append(ui.space)
 	ui.merge({"cast":STARTERS.duplicate(),
 		"panel":true,"album":[],"stories":[],"furniture_positions":{}})
 	_restore_furniture(fresh)

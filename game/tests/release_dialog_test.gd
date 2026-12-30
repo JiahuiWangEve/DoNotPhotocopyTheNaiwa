@@ -25,7 +25,7 @@ func _run():
 	game._fold()
 	var mock:=MockRelease.new()
 	game.updater=mock
-	var tag:="v1.10.0"
+	var tag:="v1.10.1"
 	var url:="https://github.com/"+mock.REPO+"/releases/download/"+tag+"/"+mock.PACKAGE
 	var asset:={"name":mock.PACKAGE,"browser_download_url":url,"id":125,"url":mock.ASSETS+"125","size":60687388,"digest":"sha256:"+"ab".repeat(32),"state":"uploaded"}
 	var body:="## 游乐场开放了\n- 商店里可以解锁游乐场，全屏和奶家人玩。按 Esc 或右键返回。\n- 从第一轮繁育就能用奶币加急。还剩 1 分钟时，花 2 枚就够了。\n- 未解锁的成员会藏在问号后面，等你亲自发现。\n\n## 互动修复\n- 路过的角色会从演员身后穿过，组合动画不会再被撞断。\n- 调整了大耳奶兔的耳根颜色和阴影。"
@@ -49,7 +49,7 @@ func _run():
 	if not folder.is_empty():
 		var img:=root.get_texture().get_image()
 		var k:=Vector2(img.get_size())/Vector2(root.content_scale_size)
-		var rect:=Rect2i(Vector2i(Vector2(game.panel_x,game.panel_y)*k),Vector2i(Vector2(864,506)*k))
+		var rect:=Rect2i(Vector2i(game.windows.panel.position*k),Vector2i(game.windows.panel.size*k))
 		_check(img.get_region(rect).save_png(folder.path_join("Milkyfrog-Update-Example.png"))==OK,"save sample")
 	await _click("release_later")
 	_check(mock.accepted==0 and not game.show_panel and game.stage.is_processing_input(),"later restores folded state")

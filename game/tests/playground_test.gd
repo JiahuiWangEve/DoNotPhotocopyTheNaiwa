@@ -140,24 +140,33 @@ func _run() -> void:
 	game.d.coins=cost-1
 	await _settle()
 	_check(game.testing and game.tray_pid<=0,"isolated profile")
-	_check(game.shop_tab==game.Shop.TOOLS and not game.d.playground_owned,"new account")
+	_check(not game.d.playground_owned,"new account")
+	await _click("shop_tools")
+	_check(game.hits.has_all(["tool_focus","tool_album"]) and not game.hits.has("tool_playground"),"tools only offers the timer and album")
+	game._activate("tool_playground")
+	_check(not game.playground and not game.d.playground_owned,"playground cannot open from tools")
+	await _click("shop_scenes")
+	_check(game.shop_tab==game.Shop.SCENES and game.hits.has("tool_playground"),"playground belongs to scenes")
 	await _click("tool_playground")
 	_check(not game.playground and not game.d.playground_owned and game.d.coins==cost-1,"short on coins")
 	game.d.coins=cost+11
 	game.note_time=0.
 	game.queue_redraw()
 	await _settle()
-	_snapshot("Tools")
+	_snapshot("Scenes")
 	var stage=game.stage
 	var desktop:=_desktop()
 	var window:=Rect2i(root.position,root.size)
 	for escape in [true,false]:
+		if not escape:
+			await _click("cap_play-")
+			_check(game.cfg.play_limit==7 and game.cfg.limit==8,"adjust playground independently")
 		await _click("tool_playground")
 		await _settle()
 		_check(game.d.playground_owned and game.d.coins==11,"one-time purchase")
 		_check(game.playground,"shop opens the playground")
 		if not game.playground:break
-		_check(game.stage._roam and game.stage._buddies.size()==game.cfg.cast.size(),"free movement")
+		_check(game.stage._roam and game.stage._buddies.size()==(8 if escape else 7),"playground uses saved cap")
 		if escape:await _decorate(Vector2(root.content_scale_size))
 		else:_check(game.stage._furniture==[8,7,1,0,6,10,2,5],"independent layout on next visit")
 		_check(not game.stage.nursery_box.has_area() and not game.stage.dock_block.has_area(),"no invisible dock hit target")
@@ -170,6 +179,7 @@ func _run() -> void:
 		var restored=load("res://scripts/model.gd").new()
 		restored.setup(save)
 		_check(restored.data.playground_owned and restored.data.coins==11,"ownership survives reload")
+		_check(restored.data.ui.play_limit==game.cfg.play_limit,"playground capacity survives reload")
 		_check(restored.data.ui.space==game.cfg.space and restored.data.placed==desktop.back(),"no temporary layout in save")
 		_check(restored.data.ui.furniture_positions==game.cfg.furniture_positions,"saved furniture positions")
 		_check(restored.data.ui.playground_layout.placed==game.stage._furniture and restored.data.ui.playground_layout.positions.size()==8,"saved furniture in playground")
@@ -191,8 +201,8 @@ func _run() -> void:
 		_check(root.get_flag(Window.FLAG_MOUSE_PASSTHROUGH),"desktop transparency restored")
 		if not game.hits.has("tool_playground"):
 			game._goto(3)
-			game.shop_tab=game.Shop.TOOLS
 			await _settle()
+			await _click("shop_scenes")
 	game.queue_free()
 	await process_frame
 	for suffix in ["",".new",".bak"]:

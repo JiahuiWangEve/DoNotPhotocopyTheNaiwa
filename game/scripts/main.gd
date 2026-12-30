@@ -11,7 +11,7 @@ const ZOOM_STEPS := [70,80,90,100,110,120,130,140,150,160,175,200,225,250,275,30
 var actual_scale := 1.0
 var folded_scale := 1.0
 var drag_window := false
-var drag_origin := Vector2i.ZERO
+var drag_origin:=Vector2.ZERO
 var drag_point := Vector2i.ZERO
 var work_area := Rect2i()
 var step_hold := ""
@@ -60,6 +60,7 @@ func _ready():
 	if OS.get_name()=="Windows" and DisplayServer.get_name()!="headless":
 		DisplayServer.set_native_icon("res://assets/milky-icon.ico")
 	var offline:int = model.setup("" if testing else profile+"milkyfrog.json")
+	inbox.bind(model)
 	d = model.data
 	cfg = d.ui
 	var first := not cfg.has("panel")
@@ -70,6 +71,7 @@ func _ready():
 	if cfg.space not in [0,1,ROAM]: cfg.space=1
 	cfg.merge({"limits":{"0":cfg.limit,"1":cfg.limit,"3":model.DEFAULT_ROAM_LIMIT},"hide_ui":false})
 	cfg.limit=clampi(int(cfg.limits[str(cfg.space)]),1,model.cast_limit_for(cfg.space))
+	if d.playground_owned and not cfg.has("play_limit"):cfg.play_limit=cfg.limit
 	cfg.screen=clampi(cfg.screen,0,maxi(0,DisplayServer.get_screen_count()-1))
 	_restore_cast(offline)
 	show_panel=cfg.panel
@@ -94,7 +96,7 @@ func _ready():
 		var msg:=tx("番茄钟和纪念册已移到商店，原记录已保留。","Focus and Album moved to the shop. History kept.")
 		if model.refunded>0: msg+=tx(" 已退回 %d 奶币。"," Refunded %d coins.")%model.refunded
 		toast(msg,8.)
-	elif offline>0: toast(tx("欢迎回来！离线复印了 %d 份","Welcome back! %d copies while away.")%offline,7.0)
+	elif offline>0:queue_redraw()
 	if "--milkyfrog-update-failed" in OS.get_cmdline_user_args():
 		update_status="restored"
 		toast(tx("更新未完成，已恢复原版。","Update failed. Previous version restored."),6.)
@@ -208,50 +210,24 @@ func _messages():
 func _stats():
 	week=model.week() if d.focus_owned else []
 
-static func _layout_metrics(available:Vector2i, zoom:int, space:int, expanded:bool) -> Dictionary:
-	# Only an open panel needs the full 864 x 710 canvas. A folded strip
-	# keeps its own fit so opening the controls never changes the saved zoom.
+static func _layout_metrics(available:Vector2i, zoom:int, space:int, _expanded:bool) -> Dictionary:
+	# Only pets use this logical canvas. The panel and widget are arranged
+	# independently in work-area pixels, so opening them never resizes pets.
 	var wanted:=clampi(zoom,ZOOM_STEPS.front(),ZOOM_STEPS.back())*0.01
-	var desk:=864
-	if space==ROAM:
-		var scale_fit:=minf(wanted,minf(available.x/864.,available.y/710.))
-		var canvas:=Vector2i((Vector2(available)/scale_fit).round())
-		return {"factor":scale_fit,"folded":scale_fit,"desk":canvas.x,"logical":canvas,"pixels":available}
-	var folded:=minf(wanted,minf(float(available.x)/desk,available.y/200.0))
-	var factor:=minf(folded,minf(available.x/864.0,available.y/710.0)) if expanded else folded
-	if space==0:
-		desk=maxi(864,floori(available.x/factor+0.000001))
-	var logical:=Vector2i(maxi(864,desk) if expanded else desk,710 if expanded else 200)
+	var factor:=minf(wanted,minf(available.x/864.,available.y/(710. if space==ROAM else 200.)))
+	var logical:=Vector2i(864,200)
 	var pixels:=Vector2i((Vector2(logical)*factor).round()).min(available)
-	if space==0: pixels.x=available.x
-	return {"factor":factor,"folded":folded,"desk":desk,"logical":logical,"pixels":pixels}
+	if space==ROAM:
+		logical=Vector2i((Vector2(available)/factor).round())
+		pixels=available
+	elif space==0:
+		logical.x=maxi(864,floori(available.x/factor+0.000001))
+		pixels.x=available.x
+	return {"factor":factor,"folded":factor,"desk":logical.x,"logical":logical,"pixels":pixels}
 
 static func _anchored_position(area:Rect2i, pixels:Vector2i, anchor:Vector2) -> Vector2i:
 	var free:=(area.size-pixels).max(Vector2i.ZERO)
 	return area.position+Vector2i((Vector2(free)*anchor.clamp(Vector2.ZERO,Vector2.ONE)).round())
-
-static func _strip_size(pixels:Vector2i,logical:Vector2i,desk:int) -> Vector2i:
-	return Vector2i((Vector2(desk,200)*Vector2(pixels)/Vector2(logical)).round())
-
-static func _placement(area:Rect2i,pixels:Vector2i,logical:Vector2i,desk:int,anchor:Vector2) -> Dictionary:
-	# Keep the saved position on the pet strip, independent of the panel.
-	# Only move that strip if the chosen side cannot fit the open controls.
-	var strip:=_strip_size(pixels,logical,desk)
-	var wanted:=_anchored_position(area,strip,anchor)
-	var below:=logical.y>200 and anchor.y<0.5
-	var offset:=Vector2i(pixels.x-strip.x,0 if below else pixels.y-strip.y)
-	var pos:=(wanted-offset).clamp(area.position,area.end-pixels)
-	var x:=clampi(roundi(float(wanted.x-pos.x)*logical.x/pixels.x),0,logical.x-desk)
-	return {"window":pos,"strip":Vector2i(x,0 if below else logical.y-200),"panel_y":200 if below else 0}
-
-static func _drag_anchor(area:Rect2i,pixels:Vector2i,logical:Vector2i,desk:int,strip:Vector2,origin:Vector2i,pos:Vector2i,anchor:Vector2) -> Vector2:
-	var span:=area.size-_strip_size(pixels,logical,desk)
-	var offset:=pos-area.position+Vector2i((strip*Vector2(pixels)/Vector2(logical)).round())
-	# A click or a drag limited to one axis must preserve any temporary
-	# clamping on the other axis when the user folds the panel again.
-	if pos.x!=origin.x and span.x>0: anchor.x=clampf(float(offset.x)/span.x,0,1)
-	if pos.y!=origin.y and span.y>0: anchor.y=clampf(float(offset.y)/span.y,0,1)
-	return anchor
 
 func _make_stage(masks:Dictionary={}) -> Stage:
 	var scene:=Stage.new()
@@ -413,64 +389,78 @@ func _screen_area(screen:int)->Rect2i:
 func _layout():
 	cfg.screen=clampi(cfg.screen,0,maxi(0,DisplayServer.get_screen_count()-1))
 	work_area=_screen_area(cfg.screen)
-	if work_area.size.x<100 or work_area.size.y<100: work_area=Rect2i(0,0,1366,768)
-	var fit:=_layout_metrics(work_area.size,cfg.scale,ROAM if playground else cfg.space,show_panel)
+	if work_area.size.x<100 or work_area.size.y<100:work_area=Rect2i(0,0,1366,768)
+	var win:=get_window()
+	var client:=work_area.size
+	# A work-area sized borderless window is treated as maximized on Windows.
+	if not playground and OS.get_name()=="Windows":client.y-=1
+	var fit:=_layout_metrics(client,cfg.scale,ROAM if playground else cfg.space,false)
 	actual_scale=fit.factor
 	folded_scale=fit.folded
 	desk_width=fit.desk
-	width=fit.logical.x
-	panel_x=width-864
-	var win:=get_window()
+	top=fit.logical.y-200
+	stage.z_index=-1
+	view_offset=Vector2.ZERO
 	if playground:
+		width=fit.logical.x
 		win.content_scale_size=fit.logical
-		top=fit.logical.y-200
 		stage.position=Vector2.ZERO
-		_configure()
-		hits.clear()
-		hover=""
-		queue_redraw()
-		return
-	# Windows treats a borderless window matching the exact work area as
-	# maximized. Leave one physical pixel so it can shrink again on exit.
-	var client:Vector2i=fit.pixels
-	if OS.get_name()=="Windows" and client==work_area.size:client.y-=1
-	if win.mode==Window.MODE_MAXIMIZED:win.mode=Window.MODE_WINDOWED
-	if win.content_scale_size!=fit.logical:win.content_scale_size=fit.logical
-	if win.size!=client:win.size=client
-	var placement:=_placement(work_area,get_window().size,fit.logical,desk_width,Vector2(cfg.x,cfg.y))
-	# The spare pixel belongs below the roaming area, regardless of dock position.
-	var origin:Vector2i=work_area.position if cfg.space==ROAM else placement.window
-	if win.position!=origin:win.position=origin
-	stage.position=Vector2(placement.strip)
-	top=placement.strip.y
-	dock_edge=placement.strip.x+desk_width
-	panel_y=placement.panel_y
-	stage.z_index=0
-	if cfg.space==ROAM:
-		stage.position=Vector2.ZERO
-		stage.z_index=-1
-		top=fit.logical.y-200
-		panel_y=top-510
-		dock_edge=width
-	if album_replay:album_replay.position=Vector2(panel_x,panel_y)+ALBUM_FRAME.position
+		stage.scale=Vector2.ONE
+	else:
+		stage.scale=Vector2(fit.pixels)/Vector2(fit.logical)
+		stage.position=Vector2(_anchored_position(Rect2i(Vector2i.ZERO,client),fit.pixels,Vector2(cfg.x,cfg.y)))
+		windows.arrange(cfg,Vector2(client),Rect2(stage.position,Vector2(fit.pixels)),d.focus_owned and d.phase!="idle")
+		_desktop_view()
+		_metrics()
 	_configure()
 	hits.clear()
 	hover=""
 	queue_redraw()
 
+func _desktop_view():
+	# While idling in a strip, submit only the part of a high-DPI screen
+	# needed for the actors, dock and notification. Grow before a UI drag.
+	var win:=get_window()
+	var bounds:=Rect2(Vector2.ZERO,windows.area)
+	if not show_panel and not drag_window and cfg.space!=ROAM:
+		var padding:=36. if dock_hidden() else 102.*clampf(windows.dock_zoom,1.,1.7)+10.
+		var occupied:=windows.strip.grow_individual(3,padding,3,padding)
+		if not dock_hidden():
+			var room:=windows.dock.grow_individual(2,32.*windows.dock_zoom+88,2,88)
+			var side:=minf(1.7,maxf(1.,windows.dock_zoom))*320.+20.
+			if windows.dock.get_center().x>=bounds.size.x*.5:room=room.grow_side(SIDE_LEFT,side)
+			else:room=room.grow_side(SIDE_RIGHT,side)
+			occupied=occupied.merge(room)
+		bounds=bounds.intersection(occupied)
+	view_offset=bounds.position.floor()
+	stage.position=windows.strip.position-view_offset
+	var client:=Vector2i(bounds.end.ceil()-view_offset)
+	width=client.x
+	if win.mode==Window.MODE_MAXIMIZED:win.mode=Window.MODE_WINDOWED
+	if win.content_scale_size!=client:win.content_scale_size=client
+	if win.size!=client:win.size=client
+	var origin:=work_area.position+Vector2i(view_offset)
+	if win.position!=origin:win.position=origin
+
+func _stage_rect(r:Rect2)->Rect2:
+	return Rect2((r.position-stage.position)/stage.scale,r.size/stage.scale)
+
 func _configure():
-	var quiet:bool = cfg.quiet and d.phase in ["focus","extra"] and not d.paused
+	var quiet:bool=cfg.quiet and d.phase in ["focus","extra"] and not d.paused
 	if quiet and album_replay:_stop_replay()
-	stage.silent = cfg.mute or d.phase in ["focus","extra"]
+	stage.silent=cfg.mute or d.phase in ["focus","extra"]
 	stage.partner_id=d.partner if d.mode==1 else -1
 	stage.drop_slot=next_parent
 	var roam:bool=playground or cfg.space==ROAM
 	stage.configure(desk_width,top+200 if roam else 200,d.lang,quiet,false,d.source,clampf(d.progress/model.duration(),0,1),roam)
-	var avatar:=avatar_rect()
-	stage.nursery_box=Rect2() if dock_hidden() else Rect2(avatar.position-stage.position,avatar.size)
-	stage.ui_block=Rect2(panel_x,panel_y,864,510) if show_panel and roam else Rect2()
-	if playground:stage.ui_block=_play_input_block()
-	stage.dock_block=dock_rect() if roam and not dock_hidden() else Rect2()
+	if playground:
+		stage.ui_block=_play_input_block()
+		return
+	windows.set_timer(d.focus_owned and d.phase!="idle")
+	stage.ui_block=_stage_rect(windows.panel.grow(2)) if show_panel else Rect2()
+	stage.dock_block=_stage_rect(dock_rect().grow(2)) if not dock_hidden() else Rect2()
+	stage.nursery_box=_stage_rect(avatar_rect()) if not dock_hidden() else Rect2()
+	stage.notice_block=_stage_rect(_card_rect())
 
 func _restore_cast(offline:int):
 	# Each slot is one individual. Repeated species IDs are intentional.
@@ -592,7 +582,8 @@ func _sync_cast():
 	while cfg.cast.size()>model.MAX_ROAM_CAST: cfg.cast.pop_back()
 	if cfg.cast.is_empty(): cfg.cast.append(0)
 	_align_traits()
-	stage.sync_cast(cfg.cast.slice(0,cfg.limit), cfg.playground_layout.placed if playground else d.placed, cfg.cast_traits.slice(0,cfg.limit))
+	var cap:=scene_limit(-1) if playground else int(cfg.limit)
+	stage.sync_cast(cfg.cast.slice(0,cap),cfg.playground_layout.placed if playground else d.placed,cfg.cast_traits.slice(0,cap))
 
 func _save_layout():
 	if not testing and not shutting_down: model.save()
@@ -638,15 +629,17 @@ func _printed(id:int,fresh:bool):
 	if d.phase!="focus" and d.phase!="extra":
 		stage.celebrate(id)
 		if not cfg.mute: chimes.play_cue("print")
-		toast((tx("新成员！","Discovered! ") if fresh else tx("复印完成 · ","Copied · "))+model.name_of(id)+"   +%d"%(model.FRESH_COINS if fresh else model.REPEAT_COINS))
+		if not fresh:
+			var count:=maxi(1,inbox.repeat_count(id))
+			var number:=" ×%d"%count if count>1 else ""
+			toast(tx("复印完成 · ","Copied · ")+model.name_of(id)+number+"   +%d"%(model.REPEAT_COINS*count),3.)
+	queue_redraw()
 	_stats()
 	if not testing: model.save()
 
-func _phase_changed(old:String):
-	if not cfg.mute: chimes.play_cue("done")
-	if old=="focus":
-		toast(tx("专注完成！","Focus complete!"),4)
-	else: toast(tx("休息结束，奶蛙已经回到工位。","Break over. Everyone is back at work."),8)
+func _phase_changed(_old:String):
+	if not cfg.mute:chimes.play_cue("done")
+	queue_redraw()
 
 func _legacy_view(kind:String,story_id:int=-1) -> bool:
 	# The newest matching picture wins. Never re-award a discovery or
@@ -705,13 +698,14 @@ func toast(s:String,t:=3.5):
 
 func _goto(i:int):
 	_stop_replay()
+	if i!=page:settings_more=false
 	if not PAGES.has(i): return
 	trait_target=-1
 	if not page_available(i):
 		i=3
 		shop_tab=Shop.TOOLS
 	elif i==3 and page!=3:
-		shop_tab=Shop.PROPS if d.focus_owned and d.album_owned and d.playground_owned else Shop.TOOLS
+		shop_tab=Shop.SCENES
 	if reset_pending:_reset_prompt(false)
 	selecting=-1
 	recipe_page=-1
@@ -768,7 +762,7 @@ func _take_picture(title:String,story_id:=-1,cast_ids:=[],encounter_id:="",endin
 		var snap:=get_viewport().get_texture().get_image()
 		var sx:=snap.get_width()/float(width)
 		var sy:=snap.get_height()/float(get_window().content_scale_size.y)
-		var crop:=Rect2i(roundi(stage.position.x*sx),roundi(stage.position.y*sy),floori(stage._right*sx),floori(stage._height*sy))
+		var crop:=Rect2i(roundi(stage.position.x*sx),roundi(stage.position.y*sy),floori(stage._right*sx*stage.scale.x),floori(stage._height*sy*stage.scale.y))
 		taking_shot=false
 		queue_redraw()
 		img=snap.get_region(crop)
@@ -832,7 +826,7 @@ func _replay_photo() -> void:
 	var item:Dictionary=cfg.album[album_index]
 	var player:=AlbumReplay.new()
 	add_child(player)
-	player.position=Vector2(panel_x,panel_y)+ALBUM_FRAME.position
+
 	var started:bool
 	if story_id>=0:
 		started=player.play_story(stage,story_id,item.actors)
@@ -843,6 +837,7 @@ func _replay_photo() -> void:
 		toast(tx("无法重演这张照片","Replay unavailable"))
 		return
 	album_replay=player
+	_metrics()
 	player.finished.connect(_stop_replay,CONNECT_ONE_SHOT)
 	queue_redraw()
 
@@ -870,7 +865,7 @@ func _process(delta):
 	if reward_notice and note_time<=0 and not dock_hidden() and d.phase not in ["focus","extra"] and not reset_pending and trait_target<0:
 		reward_notice=false
 		stage.celebrate(model.REWARD)
-		toast(tx("全收集达成！deepmilk 加入了家族。","Collection complete! deepmilk joined the family."),6.)
+		queue_redraw()
 	if refresh_time<=0:
 		refresh_time=0.25
 		_messages()
@@ -894,8 +889,7 @@ func _process(delta):
 			_layout()
 	var mouse:=DisplayServer.mouse_get_position()
 	if drag_window:
-		var pos:=drag_origin+mouse-drag_point
-		get_window().position=pos.clamp(work_area.position,work_area.end-get_window().size)
+		_resize_ui(drag_origin+Vector2(mouse-drag_point))
 		_update_pointer()
 		return
 	var vp:=Vector2(mouse-get_window().position)*Vector2(get_window().content_scale_size)/Vector2(get_window().size)
@@ -910,7 +904,11 @@ func _process(delta):
 	if h!=hover:
 		hover=h
 		queue_redraw()
-		Input.set_default_cursor_shape(Input.CURSOR_MOVE if h in ["title","drag"] and cfg.space!=ROAM else (Input.CURSOR_POINTING_HAND if h!="" and h!="title" else Input.CURSOR_ARROW))
+		var shape:=Input.CURSOR_ARROW
+		if h in ["title","drag"]:shape=Input.CURSOR_MOVE
+		elif h.begins_with("grip"):shape=Input.CURSOR_FDIAGSIZE if h.right(1) in ["0","2"] else Input.CURSOR_BDIAGSIZE
+		elif not h.is_empty():shape=Input.CURSOR_POINTING_HAND
+		Input.set_default_cursor_shape(shape)
 	_update_pointer(vp)
 
 # MilkyDesk mirrors this flag across Windows processes. Leave the display
@@ -919,9 +917,10 @@ func _wants_pointer(pos:Vector2)->bool:
 	if playground:return true
 	if drag_window or stage._held!=null or stage.drag_prop_index>=0 or not step_hold.is_empty():
 		return true
-	if show_panel and Rect2(panel_x+4,panel_y+3,856,507).has_point(pos):return true
-	if not dock_hidden() and dock_rect().grow(3.).has_point(pos):return true
-	var local:Vector2=pos-stage.position
+	if show_panel and windows.panel.grow(2.).has_point(pos):return true
+	if not dock_hidden() and dock_rect().grow(2.).has_point(pos):return true
+	if _card_rect().has_point(pos):return true
+	var local:Vector2=(pos-stage.position)/stage.scale
 	return stage._actor_at(local)!=null or stage._drop_target(local)>=0
 
 func _update_pointer(pos:=Vector2.INF):
@@ -937,15 +936,106 @@ func _update_pointer(pos:=Vector2.INF):
 	if through:stage._hover=null
 
 func _hit(pos:Vector2)->String:
-	for id in hits:
-		if id!="title" and hits[id].has_point(pos): return id
-	if hits.has("title") and hits.title.has_point(pos): return "title"
+	if not playground and not _modal():
+		if show_panel and windows.panel.grow(2.).has_point(pos):
+			var corner:=windows.corner(pos,true)
+			if corner>=0:return "gripp"+str(corner)
+			for key in hits:
+				if key not in ["title","drag","toggle","shot","hide","watch","watch_toggle","nursery","dock_mail"] and hits[key].has_point(pos):return key
+			if hits.has("title") and hits.title.has_point(pos):return "title"
+			return ""
+		if not dock_hidden() and dock_rect().grow(2.).has_point(pos):
+			var corner:=windows.corner(pos+view_offset,false)
+			if corner>=0:return "gripd"+str(corner)
+	for key in hits:
+		if key!="title" and hits[key].has_point(pos):return key
 	return ""
+
+func _resize_ui(pos:Vector2):
+	windows.move(pos)
+	if windows.action=="band":
+		stage.position=windows.strip.position
+	elif windows.action.begins_with("panel"):_metrics()
+	_configure()
+	queue_redraw()
+
+func _end_drag():
+	if not drag_window:return
+	drag_window=false
+	windows.finish(cfg)
+	_layout()
+	_save_layout()
+	_update_pointer()
+
+func _help_topic()->String:
+	if page==0 and recipe_page>=0:return "recipe"
+	if page==3:
+		match shop_tab:
+			Shop.PROPS:return "furn"
+			Shop.TRAITS:return "trait"
+			Shop.SCENES:return "desk"
+	return {0:"nursery",1:"timer",2:"family",3:"shop",4:"album",6:"settings"}.get(page,"index")
+
+func _reader(opened:bool):
+	_stop_replay()
+	stage.set_process_input(not opened)
+	if not opened:
+		handbook.close()
+		mail_open=false
+	step_hold=""
+	hits.clear()
+	queue_redraw()
+
+func _open_guide(topic:String):
+	_reader(true)
+	handbook.open(topic)
+
+func _mail_action(id:String):
+	if id in ["mail_open","dock_mail","mail_card"]:
+		if not show_panel:_goto(page)
+		_reader(true)
+		inbox.page=0
+		mail_open=true
+		return
+	var result:=inbox.activate(id)
+	hits.clear()
+	if result.get("close",false) or result.has("page"):_reader(false)
+	if result.has("page"):
+		if result.id in model.ACTIVE:selected=result.id
+		_goto(result.page)
+		if result.page==3:shop_tab=Shop.TOOLS
+	_save_layout()
+	queue_redraw()
+
+func _reader_input(e):
+	var id:=""
+	if e is InputEventMouseButton and e.pressed:
+		match e.button_index:
+			MOUSE_BUTTON_LEFT:id=_hit(e.position)
+			MOUSE_BUTTON_RIGHT:id="close"
+			MOUSE_BUTTON_WHEEL_UP:id="prev"
+			MOUSE_BUTTON_WHEEL_DOWN:id="next"
+	elif e is InputEventKey and e.pressed and not e.echo:
+		match e.keycode:
+			KEY_ESCAPE:id="close"
+			KEY_LEFT,KEY_PAGEUP:id="prev"
+			KEY_RIGHT,KEY_PAGEDOWN:id="next"
+	if id in ["close","next","prev"]:id=("mail_" if mail_open else "guide_")+id
+	if not id.is_empty():_activate(id)
+	get_viewport().set_input_as_handled()
 
 func _input(e):
 	if shutting_down or not stage: return
 	if playground:
 		_play_input(e)
+		return
+	if handbook.is_open() or mail_open:
+		_reader_input(e)
+		return
+	if drag_window:
+		if e is InputEventMouseMotion:_resize_ui(e.position)
+		if e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT and not e.pressed:_end_drag()
+		get_viewport().set_input_as_handled()
 		return
 	if release_open:
 		if e is InputEventKey and e.pressed and not e.echo:
@@ -973,7 +1063,10 @@ func _input(e):
 	if e is InputEventKey and e.pressed and not e.echo:
 		if e.keycode==KEY_ESCAPE and show_panel:
 			if selecting>=0 or recipe_page>=0:_activate("back")
+			elif page==6 and settings_more:_activate("settings_more")
+			elif windows.maximized:_activate("maximize")
 			else:_fold()
+		if e.keycode==KEY_F1 and show_panel:_activate("help")
 		if e.keycode==KEY_F6: _activate("debug")
 		if e.keycode==KEY_F7 and model.debug_enabled:
 			if stage._quiet:
@@ -1020,32 +1113,31 @@ func _input(e):
 			_activate("recall"+cell.right(1))
 			get_viewport().set_input_as_handled()
 			return
-		if e.button_index==MOUSE_BUTTON_RIGHT and Rect2(panel_x+4,panel_y+3,856,507).has_point(e.position):
+		if e.button_index==MOUSE_BUTTON_RIGHT and windows.panel.has_point(e.position):
 			return
 	if e.button_index==MOUSE_BUTTON_RIGHT and e.pressed:
 		_toggle()
 		return
-	if e.button_index!=MOUSE_BUTTON_LEFT: return
+	if e.button_index!=MOUSE_BUTTON_LEFT:return
 	if not e.pressed:
 		step_hold=""
-		if drag_window:
-			drag_window=false
-			var anchor:=_drag_anchor(work_area,get_window().size,get_window().content_scale_size,desk_width,
-					stage.position,drag_origin,get_window().position,Vector2(cfg.x,cfg.y))
-			cfg.x=anchor.x
-			cfg.y=anchor.y
-			_update_pointer()
-			_save_layout()
 		return
 	var id:=_hit(e.position)
-	if id in ["title","drag"]:
-		if cfg.space==ROAM:return
+	if id=="title" and e.double_click:
+		_activate("maximize")
+	elif id in ["title","drag"] or id.begins_with("grip"):
+		var kind:="panel" if id=="title" else "dock"
+		if id.begins_with("grip"):kind=("panel" if id[4]=="p" else "dock")+id.right(1)
+		elif e.shift_pressed and id=="drag" and cfg.space!=ROAM:kind="band"
 		drag_window=true
-		drag_origin=get_window().position
+		drag_origin=e.position+view_offset
 		drag_point=DisplayServer.mouse_get_position()
+		windows.begin(kind,drag_origin)
+		_desktop_view()
+		_configure()
+		queue_redraw()
 		_update_pointer()
-	elif not id.is_empty():
-		_activate(id,e.shift_pressed)
+	elif not id.is_empty():_activate(id,e.shift_pressed)
 
 func _toggle():
 	if show_panel: _fold()
@@ -1059,14 +1151,23 @@ static func _zoom_step(current:int, direction:int) -> int:
 func _step(id:String,shift:=false):
 	var k:=id.left(-1)
 	var n:=1 if id.ends_with("+") else -1
-	if k in ["focus_min","short_min","long_min"]: d[k]=clampi(d[k]+n,1,240)
+	if k in ["cap0","cap1","cap3","cap_play"]:
+		if not show_panel or page!=3 or shop_tab!=Shop.SCENES:return
+		var target:=-1 if k=="cap_play" else int(k.right(1))
+		if not (d.playground_owned if target==-1 else model.has_space(target)):return
+		if shift and target in [-1,ROAM]:n*=5
+		var maximum:int=model.cast_limit_for(ROAM if target==-1 else target)
+		var value:=clampi(scene_limit(target)+n,1,maximum)
+		if target==-1:cfg.play_limit=value
+		else:
+			cfg.limits[str(target)]=value
+			if target==cfg.space:
+				cfg.limit=value
+				_sync_cast()
+	elif k in ["focus_min","short_min","long_min"]: d[k]=clampi(d[k]+n,1,240)
 	else:
 		match k:
 			"scale": cfg.scale=_zoom_step(cfg.scale,n)
-			"limit":
-				if shift and cfg.space==ROAM:n*=5
-				cfg.limit=clampi(cfg.limit+n,1,model.cast_limit_for(cfg.space))
-				cfg.limits[str(cfg.space)]=cfg.limit
 			"screen": cfg.screen=posmod(int(cfg.screen)+n,maxi(1,DisplayServer.get_screen_count()))
 		_layout()
 		_sync_cast()
@@ -1095,7 +1196,7 @@ func _release_checked(result:String,automatic:bool):
 
 func _present_release():
 	# Never interrupt a drag, a confirmation dialog, or full-screen play.
-	if playground or release_open or reset_pending or trait_target>=0 or drag_window or not step_hold.is_empty():return
+	if playground or _modal() or reset_pending or trait_target>=0 or drag_window or not step_hold.is_empty():return
 	if stage._held!=null or stage.drag_prop_index>=0 or taking_shot or updater.offer.is_empty():return
 	_release_pending=false
 	_stop_replay()
@@ -1173,7 +1274,7 @@ func _reset_save():
 	selected=d.source
 	next_parent=0
 	reward_notice=false
-	shop_tab=Shop.TOOLS
+	shop_tab=Shop.SCENES
 	prop_selected=1
 	show_legacy=false
 	stage.reset_session()
@@ -1206,6 +1307,38 @@ func _activate(id:String,shift:=false):
 		if id in ["reset_cancel","reset_confirm"]:
 			_reset_prompt(false)
 			if id=="reset_confirm" and model.debug_enabled and show_panel and page==6:_reset_save()
+		return
+	if handbook.is_open():
+		if id.begins_with("guide_"):
+			handbook.handle(id)
+			if not handbook.is_open():_reader(false)
+			hits.clear()
+			queue_redraw()
+		return
+	if mail_open or id.begins_with("mail_") or id=="dock_mail":
+		_mail_action(id)
+		return
+	if id in ["guide_index","help","money"]:
+		_open_guide({"help":_help_topic(),"money":"money","guide_index":"index"}[id])
+		return
+	if id=="maximize":
+		windows.maximize()
+		_layout()
+		_save_layout()
+		return
+	if id=="settings_more":
+		settings_more=not settings_more
+		hits.clear()
+		queue_redraw()
+		return
+	if id=="restore_windows" and page==6 and settings_more:
+		cfg.windows.clear()
+		_layout()
+		_save_layout()
+		return
+	if id.begins_with("photo_") and page==4:
+		album_index=clampi(int(id.substr(6)),0,maxi(0,cfg.album.size()-1))
+		_load_photo()
 		return
 	if id in ["reset_confirm","reset_cancel"]:return
 	# Guard shortcuts, pending clicks and direct calls as well as the navigation.
@@ -1267,14 +1400,24 @@ func _activate(id:String,shift:=false):
 	elif id.begins_with("pet"):
 		selected=int(id.substr(3))
 	elif id in ["space0","space1","space3"]:
-		if model.switch_space(int(id.substr(5))):
+		var space:=int(id.right(1))
+		if not model.has_space(space):
+			if not show_panel or page!=3 or shop_tab!=Shop.SCENES:return
+			if not model.unlock_space(space):
+				toast(tx("还差 %d 枚奶币","Need %d more coins")%(model.space_price(space)-d.coins))
+				return
+		if model.switch_space(space):
 			stage.set_furniture_layout(cfg.furniture_positions)
 		_layout()
 		_sync_cast()
-	elif id in ["shop_tools","shop_props","shop_traits","family_traits"]:
+	elif id in ["shop_tools","shop_props","shop_traits","family_traits","shop_scenes","scenes"]:
 		prop_pick=-1
-		if id=="family_traits":_goto(3)
-		shop_tab=Shop.TOOLS if id=="shop_tools" else (Shop.PROPS if id=="shop_props" else Shop.TRAITS)
+		if id in ["family_traits","scenes"]:_goto(3)
+		match id:
+			"shop_scenes","scenes":shop_tab=Shop.SCENES
+			"shop_tools":shop_tab=Shop.TOOLS
+			"shop_props":shop_tab=Shop.PROPS
+			_:shop_tab=Shop.TRAITS
 		if shop_tab==Shop.TRAITS and not model.has_trait(selected,0):selected=d.source
 	elif id in ["species_prev","species_next"]:
 		var ids:=discovered()
@@ -1292,8 +1435,9 @@ func _activate(id:String,shift:=false):
 	elif id.begins_with("variant") or id.begins_with("recall"):
 		_change_cast(selected,id.begins_with("variant"),int(id.right(1)))
 	elif id=="tool_playground":
-		if not show_panel or page!=3 or shop_tab!=Shop.TOOLS:return
+		if not show_panel or page!=3 or shop_tab!=Shop.SCENES:return
 		if d.playground_owned or model.unlock("playground"):
+			if not cfg.has("play_limit"):cfg.play_limit=cfg.limit
 			_enter_playground()
 		else:toast(tx("还差 %d 枚奶币","Need %d more coins")%(model.PLAYGROUND_COST-d.coins))
 	elif id in ["tool_focus","tool_album"]:
@@ -1436,7 +1580,7 @@ func _notification(what):
 	if what==NOTIFICATION_WM_CLOSE_REQUEST: _finish()
 	if what==NOTIFICATION_WM_WINDOW_FOCUS_OUT:
 		step_hold=""
-		drag_window=false
+		if drag_window:_end_drag()
 
 func _finish():
 	if shutting_down:return
@@ -1463,8 +1607,10 @@ func _verify():
 	model.tick(12)
 	d.coins=600
 	_goto(3)
+	_activate("shop_tools")
 	_activate("tool_focus")
 	_goto(3)
+	_activate("shop_tools")
 	_activate("tool_album")
 	if not d.focus_owned or not d.album_owned:
 		get_tree().quit(1)
@@ -1522,6 +1668,7 @@ func _verify():
 		d.counts[id]=maxi(d.counts[id],cfg.cast.count(id))
 	cfg.limits["3"]=model.MAX_ROAM_CAST
 	cfg.cast_traits=[]
+	model.unlock_space(3)
 	_activate("space3")
 	d.placed=[7,8,7,8]
 	cfg.furniture_positions.merge({"7":[.24,.27],"8":[.32,.82],"7:1":[.77,.51],"8:1":[.91,.82]},true)
@@ -1543,7 +1690,7 @@ func _verify():
 		await RenderingServer.frame_post_draw
 		var image:=get_viewport().get_texture().get_image()
 		var ratio:=Vector2(get_window().size)/Vector2(get_window().content_scale_size)
-		image.get_region(Rect2i(Vector2i((Vector2(panel_x,panel_y)*ratio).round()),Vector2i((Vector2(864,510)*ratio).floor()))).save_png(folder.path_join("Settings.png"))
+		image.get_region(Rect2i(windows.panel.position*ratio,windows.panel.size*ratio)).save_png(folder.path_join("Settings.png"))
 		stage.show()
 	print("PROBE COMPLETE ", d.total, " copies, phase=",d.phase, " last=",d.last_id)
 	get_tree().quit()

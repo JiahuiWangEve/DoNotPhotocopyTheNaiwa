@@ -26,10 +26,22 @@ const HEADROOM := {
 var s
 var _setup
 var _clip:Control
+var _frame_size:=WINDOW
 var _running:=false
 var _kind:=""
 var _center:=Vector2.ZERO
 var _zoom:=0.
+
+## Logical dimensions of the photo area. The parent supplies the panel zoom.
+## Reframe immediately on resize without restarting a performance or changing
+## its stage coordinates, physics, or clock.
+func resize_frame(size:Vector2) -> void:
+	if not size.is_finite() or size.x<=0. or size.y<=0. or _frame_size.is_equal_approx(size):return
+	_frame_size=size
+	if _clip:_clip.size=size
+	if _running:
+		_zoom=0.
+		_frame_cast(0.)
 
 func play(live,kind:String,ids:Array,ending:String="") -> bool:
 	_setup=load("res://scripts/replay_setup.gd")
@@ -55,7 +67,7 @@ func _play(live,kind:String,ids:Array,ending:String,story:int) -> bool:
 	if not _clip:
 		_clip=Control.new()
 		_clip.mouse_filter=Control.MOUSE_FILTER_IGNORE
-		_clip.size=WINDOW
+		_clip.size=_frame_size
 		_clip.clip_contents=true
 		add_child(_clip)
 	if is_instance_valid(s):s.free()
@@ -198,7 +210,7 @@ func _frame_cast(dt:float) -> void:
 	s.queue_redraw()
 	var box:=_bounds()
 	if not box.has_area():return
-	var area:=WINDOW-Vector2(16.,6.)
+	var area:=_frame_size-Vector2(16.,6.).min(_frame_size*.25)
 	var limit:=minf(area.x/box.size.x,area.y/box.size.y)
 	var high:=_field_height()
 	var target:=minf(2.1,minf(limit,area.y/(high+10.)))
@@ -218,4 +230,4 @@ func _frame_cast(dt:float) -> void:
 	var slack:Vector2=((area/_zoom-box.size)*.5).max(Vector2.ZERO)
 	_center=_center.clamp(box.get_center()-slack,box.get_center()+slack)
 	s.scale=Vector2.ONE*_zoom
-	s.position=WINDOW*.5-_center*_zoom
+	s.position=_frame_size*.5-_center*_zoom

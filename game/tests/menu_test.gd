@@ -48,6 +48,7 @@ func _press(p:Vector2,down:bool):
 
 func _check_drag(key:String,dir:int):
 	var p:Vector2=game.hits[key].get_center()
+	if key=="title":p=game.hits[key].position+Vector2(50,20)
 	var original:Vector2i=root.position
 	_press(p,true)
 	_check(game.drag_window,"window drag begins "+key)
@@ -60,13 +61,13 @@ func _check_drag(key:String,dir:int):
 		await _settle()
 		for frac in [.12,.56,.83]:
 			var pt:Vector2=game.stage.position+Vector2(frac*game.desk_width,60)
-			_check(game._wants_pointer(pt) and root.mouse_passthrough_polygon.is_empty(),"unclipped during "+key)
+			_check(game._wants_pointer(pt) and root.mouse_passthrough_polygon.is_empty(),"unclipped during "+key+" frame "+str(n)+" drag "+str(game.drag_window))
 	game.drag_point=DisplayServer.mouse_get_position()
 	await _settle()
 	_press(p,false)
 	await _settle()
 	_check(not game.drag_window and original==root.position,"window drag released "+key)
-	var gap:Vector2=game.stage.position+Vector2(game.desk_width-45,25)
+	var gap:Vector2=Vector2(root.content_scale_size.x-150,10)
 	game._update_pointer(gap)
 	_check(root.get_flag(Window.FLAG_MOUSE_PASSTHROUGH),"empty pixels pass through after "+key)
 	game._update_pointer(game.dock_rect().get_center())
@@ -161,6 +162,8 @@ func _run() -> void:
 	game.cfg.mute=true
 	game.d.coins=game.model.FOCUS_COST+game.model.ALBUM_COST
 	_check(game.model.unlock("album") and game.model.unlock("focus"),"tools unlocked")
+	game.d.coins=game.model.space_price(0)+game.model.space_price(3)
+	_check(game.model.unlock_space(0) and game.model.unlock_space(3),"desktop scenes unlocked")
 	game.note_time=0
 	var out:=OS.get_environment("MILKYFROG_VERIFY")
 	game.cfg.space=1
@@ -171,7 +174,7 @@ func _run() -> void:
 	game.d.progress=game.model.duration()*.65
 	game._fold()
 	await _settle()
-	_check(not game.hits.has("watch") and game.dock_rect().size==Vector2(92,104),"compact B even with tools")
+	_check(not game.hits.has("watch") and game.dock_rect().size==Vector2(92,104)*game.windows.dock_zoom,"compact B even with tools")
 	if not out.is_empty():root.get_texture().get_image().save_png(out.path_join("Milkyfrog-Idle.png"))
 	await _check_drag("drag",-1)
 	await _check_parent_drop()
@@ -196,10 +199,11 @@ func _run() -> void:
 	game.note_time=0
 	game._fold()
 	await _settle()
-	_check(game.hits.has("watch") and game.dock_rect().size==Vector2(92,136),"expanded B")
+	_check(game.hits.has("watch") and game.dock_rect().size==Vector2(92,136)*game.windows.dock_zoom,"expanded B")
 	if not out.is_empty():root.get_texture().get_image().save_png(out.path_join("Milkyfrog-Timing.png"))
 	for placement in [Vector2(0.,0.),Vector2(1.,1.)]:
 		for mode in [1,3,0]:
+			game.cfg.windows.clear()
 			game.cfg.x=placement.x
 			game.cfg.y=placement.y
 			game.cfg.space=mode
@@ -214,18 +218,19 @@ func _run() -> void:
 			_check(not game.show_panel and game.d.paused and game.d.remaining==seconds,"pause without expanding")
 			await _click("watch_toggle")
 			_check(not game.show_panel and not game.d.paused,"resume without expanding")
-			var expected:Vector2i=game._layout_metrics(game.work_area.size,game.cfg.scale,mode,false).pixels
-			_check(Vector2(expected-root.size).length()<=1.01,"restored window size after layout change %s %s %s"%[mode,expected,root.size])
+			var expected:Vector2i=game._layout_metrics(Vector2i(game.windows.area),game.cfg.scale,mode,false).pixels
+			var actual:Vector2=game.stage.scale*Vector2(game.desk_width,game.stage._height)
+			_check(Vector2(expected).distance_to(actual)<=1.01,"stage size after layout change")
 			await _click("watch")
 			var opened:=_spot()
 			_check(game.show_panel and game.page==1 and not game.d.paused,"time opens focus without toggling")
 			if mode==3:
-				_check(game.panel_y==root.content_scale_size.y-710 and game.stage.position==Vector2.ZERO,"roaming panel stays above bottom-right dock")
-				_check(not game.hits.has("drag"),"full-area dock is fixed")
+				_check(game.stage.position==Vector2.ZERO,"roaming origin")
+				_check(game.hits.has("drag"),"movable roaming toolbar")
 			else:
-				_check(game.panel_y==(200 if placement.y==0. else 0),"direction")
-			_check(game.dock_rect().encloses(game.hits.watch) and game.dock_rect().encloses(game.hits.nursery),"timer follows strip")
-			_check(game.hits.collapse.get_center().y==game.panel_y+45,"panel target")
+				_check((game.windows.panel.get_center().y>game.dock_rect().get_center().y)==(placement.y==0.),"direction")
+			_check(game.dock_rect().grow(.02).encloses(game.hits.watch) and game.dock_rect().grow(.02).encloses(game.hits.nursery),"timer follows strip")
+			_check(absf(game.hits.collapse.get_center().y-game.panel_y-45.*game.panel_zoom)<.6,"panel target")
 			_check(opened.distance_to(folded)<=1.5 or game.actual_scale!=game.folded_scale,"same screen position %d %s %s %s %s"%[mode,placement,folded,opened,game.work_area])
 			var frame:=root.get_texture().get_image()
 			var ratio:=Vector2(root.size)/Vector2(root.content_scale_size)
@@ -247,8 +252,10 @@ func _run() -> void:
 			await _click("collapse")
 			_check(not game.show_panel and _spot().distance_to(folded)<=1.,"restored after folding")
 	await _click("toggle")
-	await _click("pg6")
+	await _click("pg3")
+	await _click("shop_scenes")
 	await _click("space3")
+	await _click("pg6")
 	_check(game.cfg.space==3 and game.hits.has("behind"),"roaming still offers the desktop layer")
 	_check(not game.hits.has("icon_bounce") and not game.cfg.has("icon_bounce"),"no desktop icon toggle or preference")
 	await _check_hide_label()
@@ -259,7 +266,10 @@ func _run() -> void:
 	game.cfg.cast_traits=[0]
 	game._sync_cast()
 	for mode in [1,0,3]:
+		await _click("pg3")
+		await _click("shop_scenes")
 		await _click("space%d"%mode)
+		await _click("pg6")
 		await _check_hidden_furniture()
 	game._fold()
 	stage.sync_cast([],[])

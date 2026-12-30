@@ -107,12 +107,15 @@ func _run():
 	g.cfg.mute=true
 	var s=g.stage
 	s.set_process(false)
-	g._goto(6)
-	g._activate("space1")
-	g._step("limit-")
+	g.d.coins=g.model.space_price(0)+g.model.space_price(3)
+	check(g.model.unlock_space(0) and g.model.unlock_space(3),"unlock desktop scenes")
+	g._goto(3)
+	g._activate("shop_scenes")
+	check(g.cfg.space==1,"starts in the corner")
+	g._step("cap1-")
 	var saved:int=g.cfg.limit
 	g._activate("space0")
-	g._step("limit+")
+	g._step("cap0+")
 	check(g.cfg.limit==saved+2,"independent strip limit")
 	g._activate("space3")
 	check(g.cfg.limit==10 and s._roam,"roam limit")
@@ -171,6 +174,8 @@ func _run():
 			span.y=maxf(span.y,actor.floor_y)
 			check(actor.box.position.is_finite() and actor.floor_y>=s._top_edge(actor)-.1 and actor.floor_y<=s._ground+.1,"pet remains on screen")
 	check(span.y-span.x>540.,"uses most of screen height")
+	g._goto(3)
+	g._activate("shop_scenes")
 	g._activate("space1")
 	check(g.cfg.limit==saved and not s._roam,"back to corner")
 	for actor in s._buddies:check(actor.floor_y==s._ground,"back on common ground")

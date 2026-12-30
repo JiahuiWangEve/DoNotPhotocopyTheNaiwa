@@ -205,6 +205,7 @@ var _height := 200.0
 var _ground := 194.0
 var _roam := false
 var ui_block:=Rect2()
+var notice_block:=Rect2()
 var playground:=false
 const ROAM_PROP_SIZE:=128.
 var dock_block:=Rect2()
@@ -1059,7 +1060,7 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		if event.pressed:
-			if ui_block.has_point(pos) or dock_block.has_point(pos):return
+			if ui_block.has_point(pos) or dock_block.has_point(pos) or notice_block.has_point(pos):return
 			if pos.x < 0 or pos.x >= _right or pos.y < 0 or pos.y >= _height:
 				return
 			var b := _actor_at(pos)
@@ -1861,7 +1862,7 @@ func _simulate(dt:float, laugh_delta:float) -> void:
 	if not _collision_cast.is_empty():
 		social.begin(self,"pileup",_collision_cast,false)
 		_collision_cast=[]
-	if _roam and dock_block.has_area():
+	if _roam and dock_block.has_area() and dock_block.end.x>=_width-20. and dock_block.end.y>=_height-25.:
 		for b in _buddies:
 			if b!=_held and b.use_time<=0.:_avoid_dock(b)
 
@@ -2771,7 +2772,7 @@ func _start_trick(b:Buddy) -> float:
 		var side:=1 if b.x<=_right*.5 else -1
 		var pad:=b.size.x*.5+6.
 		var end:=_right-pad if side>0 else pad
-		if side>0 and _roam and dock_block.has_area() and b.floor_y>dock_block.position.y-5.:
+		if side>0 and _roam and dock_block.has_area() and dock_block.end.x>=_width-20. and dock_block.end.y>=_height-25. and b.floor_y>dock_block.position.y-5.:
 			end=dock_block.position.x-pad
 		var goal:=end
 		for pass_id in _buddies.size():

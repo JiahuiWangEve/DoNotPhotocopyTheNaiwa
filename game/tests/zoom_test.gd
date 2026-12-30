@@ -2,6 +2,7 @@ extends SceneTree
 
 # Test the same geometry used by _layout without spawning any game or tray window.
 const Game = preload("res://scripts/main.gd")
+const Windows = preload("res://scripts/windows.gd")
 var checks := 0
 var failures := 0
 
@@ -19,17 +20,19 @@ func _init() -> void:
 		Rect2i(1920,0,3840,2080),    # 4K monitor right of primary
 		Rect2i(-1400,0,1400,2500),   # portrait
 	]:
+		_window_controls(area)
 		for mode in [0,1,Game.ROAM]:
 			for zoom in [70,100,150,160,175,200,250,300,350,400]:
 				_case(area,mode,zoom)
+	_monitor_change()
 	var full := Game._layout_metrics(Vector2i(3840,2080),400,1,false)
 	check(full.pixels==Vector2i(3456,800) and full.factor==4.0,"4K full-size folded corner")
 	var wide := Game._layout_metrics(Vector2i(3840,2080),400,0,false)
-	check(wide.pixels==Vector2i(3840,800) and wide.desk==960,"4K full-size roaming")
+	check(wide.pixels==Vector2i(3840,800) and wide.desk==960,"4K horizontal strip")
 	var desktop := Game._layout_metrics(Vector2i(2560,1392),400,Game.ROAM,false)
 	check(desktop.pixels==Vector2i(2560,1392) and desktop.logical.y==710,"2K desktop uses available height")
 	var laptop := Game._layout_metrics(Vector2i(1366,728),400,Game.ROAM,false)
-	check(laptop.pixels==Vector2i(1366,728) and is_equal_approx(laptop.factor,728./710.),"laptop desktop keeps room for panel")
+	check(laptop.pixels==Vector2i(1366,728) and is_equal_approx(laptop.factor,728./710.),"laptop desktop keeps vertical roaming room")
 	for i in Game.ZOOM_STEPS.size():
 		var current:int=Game.ZOOM_STEPS[i]
 		check(Game._zoom_step(current,-1)==Game.ZOOM_STEPS[maxi(0,i-1)],"step down %s"%current)
@@ -39,81 +42,124 @@ func _init() -> void:
 	quit(1 if failures else 0)
 
 func _case(area:Rect2i, mode:int, zoom:int) -> void:
-	var tag:="%s mode %d zoom %d"%[area.size,mode,zoom]
-	var opened:=Game._layout_metrics(area.size,zoom,mode,true)
-	var folded:=Game._layout_metrics(area.size,zoom,mode,false)
-	check(opened.folded==folded.factor and folded.factor>=opened.factor,tag+" scale preview")
-	check(is_equal_approx(opened.factor,minf(zoom*0.01,minf(area.size.x/864.0,area.size.y/710.0))),tag+" panel fit")
+	var tag:="%s mode %d zoom %d"%[area,mode,zoom]
+	var fit:=Game._layout_metrics(area.size,zoom,mode,false)
+	check(fit==Game._layout_metrics(area.size,zoom,mode,true),tag+" opening a panel never changes the stage")
+	var logical:Vector2i=fit.logical
+	var pixels:Vector2i=fit.pixels
+	check(fit.desk==logical.x and fit.desk>=864,tag+" usable stage")
+	check(fit.factor<=zoom*.01 and fit.factor>=.7-.00001,tag+" zoom bounds")
 	if mode==Game.ROAM:
-		check(opened==folded,tag+" desktop unaffected by opening menu")
-		check(opened.pixels==area.size and opened.desk==opened.logical.x,tag+" full usable desktop")
-		check(opened.logical==Vector2i((Vector2(area.size)/opened.factor).round()),tag+" desktop canvas follows zoom")
-		check(opened.logical.x>=864 and opened.logical.y>=710,tag+" full panel and dock fit")
+		check(pixels==area.size,tag+" full usable desktop")
+		check(logical==Vector2i((Vector2(area.size)/fit.factor).round()),tag+" desktop canvas follows zoom")
+		check(logical.y>=710,tag+" vertical roaming room")
 	else:
-		for anchor in [Vector2.ZERO,Vector2(0.08,0.14),Vector2(0.48,0.49),Vector2(0.51,0.5),Vector2(0.65,0.81),Vector2.ONE]:
-			_menu_case(area,opened,folded,anchor,tag)
-		check(opened.logical.x>=864 and opened.logical.y==710,tag+" fixed panel canvas")
-		check(folded.logical.y==200 and folded.logical.x==folded.desk,tag+" folded canvas")
-		if zoom==400 and area.size.x>area.size.y:
-			check(folded.factor>opened.factor,tag+" independent folded scale")
-		check(is_equal_approx(folded.factor,minf(zoom*0.01,minf(area.size.x/864.0,area.size.y/200.0))),tag+" folded fit")
-	for layout in [opened,folded]:
-		var logical:Vector2i=layout.logical
-		var pixels:Vector2i=layout.pixels
-		check(layout.desk>=864 and layout.desk<=logical.x,tag+" usable stage")
-		check(layout.factor<=zoom*0.01 and layout.factor>=0.7-0.00001,tag+" zoom bounds")
-		if mode==0: check(pixels.x==area.size.x,tag+" roaming width")
-		for anchor in [Vector2.ZERO,Vector2.ONE,Vector2(0.35,0.83),Vector2(-1,2)]:
-			var pos:=Game._anchored_position(area,pixels,anchor)
-			var bounds:=Rect2i(pos,pixels)
-			check(area.encloses(bounds),tag+" visible on monitor")
-			if anchor==Vector2.ONE: check(bounds.end==area.end,tag+" flush with taskbar")
-			if anchor==Vector2.ZERO: check(pos==area.position,tag+" upper left")
-		# The top-right panel button and bottom-right dock must invert through
-		# the physical-pixel mapping used by main.gd's hit testing.
-		var targets:=[Vector2(logical.x-69,logical.y-75)]
-		if layout==opened: targets.append(Vector2(logical.x-75,logical.y-710+44))
-		for p in targets:
-			var pixel:Vector2=(p*Vector2(pixels)/Vector2(logical)).round()
-			var mapped:=pixel*Vector2(logical)/Vector2(pixels)
-			check(mapped.distance_to(p)<1.02,tag+" mapped hit point")
+		check(logical.y==200 and pixels.y==roundi(200.*fit.factor),tag+" independent pet strip")
+		check(is_equal_approx(fit.factor,minf(zoom*.01,minf(area.size.x/864.,area.size.y/200.))),tag+" strip fits")
+		if mode==0:check(pixels.x==area.size.x,tag+" full horizontal width")
+		else:check(logical.x==864 and pixels.x==roundi(864.*fit.factor),tag+" corner width")
+	for anchor in [Vector2.ZERO,Vector2(.08,.14),Vector2(.48,.49),Vector2(.51,.5),Vector2(.65,.81),Vector2.ONE,Vector2(-1,2)]:
+		var pos:=Game._anchored_position(area,pixels,anchor)
+		check(area.encloses(Rect2i(pos,pixels)),tag+" visible on monitor")
+		if anchor==Vector2.ONE:check(pos+pixels==area.end,tag+" flush with taskbar")
+		if anchor==Vector2.ZERO:check(pos==area.position,tag+" upper left")
+		var band:=Rect2(Vector2(pos-area.position),Vector2(pixels))
+		var cfg:={"space":mode,"scale":zoom,"x":anchor.x,"y":anchor.y}
+		var w:=Windows.new()
+		w.arrange(cfg,Vector2(area.size),band,false)
+		var screen:=Rect2(Vector2.ZERO,w.area)
+		check(screen.encloses(w.panel) and screen.grow(.51).encloses(w.dock),tag+" controls stay on this monitor")
+		if mode!=Game.ROAM and band.end.y+w.panel.size.y<=w.area.y and band.get_center().y<w.area.y*.5:
+			check(w.panel.position.y>=band.end.y-.5,tag+" default panel opens below high pets")
+		if mode!=Game.ROAM and band.position.y>=w.panel.size.y and band.get_center().y>=w.area.y*.5:
+			check(w.panel.end.y<=band.position.y+.5,tag+" default panel opens above low pets")
+		var original:=w.panel
+		var idle:=w.dock
+		w.maximize()
+		check(w.panel==screen and w.corner(Vector2.ZERO,true)==-1,tag+" maximized panel cannot resize")
+		w.set_timer(true)
+		check(w.dock.size.is_equal_approx(Vector2(92,136)*w.dock_zoom) and screen.grow(.51).encloses(w.dock),tag+" timer fits")
+		w.set_timer(false)
+		w.maximize()
+		check(w.panel==original and w.dock==idle,tag+" restore panel and widget")
+		check(w.strip==band and cfg.scale==zoom,tag+" widget and panel leave pets unchanged")
+		var point:=Vector2(logical)-Vector2(69,75)
+		var scale:=Vector2(pixels)/Vector2(logical)
+		var physical:=(point*scale).round()+Vector2(pos)
+		check(((physical-Vector2(pos))/scale).distance_to(point)<1.02,tag+" pet hit test round trip")
 
-func _menu_case(area:Rect2i,opened:Dictionary,folded:Dictionary,anchor:Vector2,tag:String) -> void:
-	var px:Vector2i=opened.pixels
-	var logical:Vector2i=opened.logical
-	var desk:int=opened.desk
-	var open:=Game._placement(area,px,logical,desk,anchor)
-	var closed:=Game._placement(area,folded.pixels,folded.logical,folded.desk,anchor)
-	var strip:Vector2i=open.strip
-	var origin:Vector2i=open.window
-	var below:=anchor.y<0.5
-	var ratio:=Vector2(px)/Vector2(logical)
-	var desk_screen:=origin+Vector2i((Vector2(strip)*ratio).round())
-	var expected:=Game._anchored_position(area,Game._strip_size(px,logical,desk),anchor)
-	check(area.encloses(Rect2i(origin,px)),tag+" on-screen open")
-	check(closed.strip==Vector2i.ZERO and closed.window==Game._anchored_position(area,folded.pixels,anchor),tag+" folded anchor")
-	check(open.panel_y==(200 if below else 0) and strip.y==(0 if below else 510),tag+" side selection")
-	var panel:=Rect2i(logical.x-864,open.panel_y,864,510)
-	var pets:=Rect2i(strip,Vector2i(desk,200))
-	check(not panel.intersects(pets) and Rect2i(Vector2i.ZERO,logical).encloses(pets),tag+" independent menu and stage")
-	check(absi(desk_screen.x-expected.x)<=ceili(ratio.x*0.5),tag+" stage follows horizontal anchor")
-	var limit_y:=area.end.y-px.y if below else area.position.y+roundi(510*ratio.y)
-	check(desk_screen.y==(mini(limit_y,expected.y) if below else maxi(limit_y,expected.y)),tag+" minimum vertical displacement")
-	if is_equal_approx(opened.factor,folded.factor):
-		var fits:bool=expected.y<=limit_y if below else expected.y>=limit_y
-		if fits: check(absi(desk_screen.y-closed.window.y)<=1,tag+" no vertical jump")
-	var moved:=origin.clamp(area.position,area.end-px)
-	moved.x=area.end.x-px.x if anchor.x<0.5 else area.position.x
-	var drag:=Game._drag_anchor(area,px,logical,desk,Vector2(strip),origin,moved,anchor)
-	check(drag.y==anchor.y,tag+" horizontal drag retains vertical preference")
-	moved=origin
-	moved.y=area.position.y if anchor.y>0.5 else area.end.y-px.y
-	drag=Game._drag_anchor(area,px,logical,desk,Vector2(strip),origin,moved,anchor)
-	check(drag.x==anchor.x,tag+" vertical drag retains horizontal preference")
-	var restored:=Game._placement(area,folded.pixels,folded.logical,folded.desk,drag)
-	if moved.y!=origin.y and is_equal_approx(opened.factor,folded.factor):
-		check(absi(restored.window.y-moved.y-roundi(ratio.y*strip.y))<=1,tag+" drag then fold")
-	for local in [Vector2(panel.end.x-75,panel.position.y+44),Vector2(pets.end.x-64,pets.position.y+136)]:
-		var pixel:Vector2=(local*ratio).round()+Vector2(origin)
-		var mapped:Vector2=(pixel-Vector2(origin))/ratio
-		check(mapped.distance_to(local)<1.02,tag+" mapped hit both directions")
+func _window_controls(area:Rect2i):
+	var size:=Vector2(area.size)
+	var band:=Rect2(size-Vector2(864,200),Vector2(864,200))
+	for large in [true,false]:
+		for i in Windows.CORNERS.size():
+			var tag:="%s %s corner %d"%[area,"panel" if large else "dock",i]
+			var cfg:={"space":1,"scale":100,"windows":{"panel":[.5,.5],"size":[864,506],"dock":[.5,.5],"zoom":1.}}
+			var w:=Windows.new()
+			w.arrange(cfg,size,band,false)
+			var before:=w.panel if large else w.dock
+			var other:=w.dock if large else w.panel
+			var c:Vector2=Windows.CORNERS[i]
+			var at:=before.position+before.size*c
+			var fixed:=before.end-before.size*c
+			check(w.corner(at,large)==i,tag+" recognized")
+			w.begin(("panel" if large else "dock")+str(i),at)
+			var delta:=Vector2(53,27) if large else Vector2(23,26)
+			w.move(at+delta*(2.*c-Vector2.ONE))
+			w.finish(cfg)
+			var after:=w.panel if large else w.dock
+			check((after.end-after.size*c).is_equal_approx(fixed),tag+" opposite corner fixed")
+			check(after.size.is_equal_approx(before.size+delta),tag+" independent panel dimensions or proportional widget")
+			check((w.dock if large else w.panel)==other and w.strip==band and cfg.scale==100,tag+" other objects unchanged")
+			w.arrange(cfg,size,band,false)
+			check((w.panel if large else w.dock).is_equal_approx(after),tag+" saved size and position")
+			w.begin(("panel" if large else "dock")+str(i),after.position+after.size*c)
+			for direction in [1.,-1.]:
+				w.move(after.position+after.size*c+(2.*c-Vector2.ONE)*size*direction)
+				var bounded:=w.panel if large else w.dock
+				check((bounded.end-bounded.size*c).distance_to(fixed)<.01 and Rect2(Vector2.ZERO,size).grow(.01).encloses(bounded),tag+" bounds keep opposite point")
+				if not large:check(bounded.size.is_equal_approx(Vector2(92,104)*w.dock_zoom),tag+" widget aspect at bounds")
+			w.finish(cfg)
+	var cfg:={"space":1,"x":1.,"y":1.,"scale":100}
+	var w:=Windows.new()
+	w.arrange(cfg,size,band,false)
+	var dock:=w.dock
+	var panel:=w.panel
+	w.begin("dock",dock.get_center())
+	w.move(dock.get_center()-Vector2(80,61))
+	w.finish(cfg)
+	check(w.panel==panel and w.strip==band and w.dock.position==dock.position-Vector2(80,61),"drag widget alone")
+	dock=w.dock
+	w.begin("panel",panel.position)
+	w.move(panel.position-Vector2(60,0))
+	w.finish(cfg)
+	check(w.dock==dock and w.strip==band and w.panel.position.x==panel.position.x-60,"drag panel alone")
+	panel=w.panel
+	w.maximize()
+	w.maximize()
+	check(w.panel==panel and w.dock==dock,"restore a moved panel")
+	w.begin("band",dock.position)
+	w.move(dock.position-Vector2(60,50))
+	w.finish(cfg)
+	var pos:=Game._anchored_position(area,Vector2i(band.size),Vector2(cfg.x,cfg.y))
+	check(w.strip.position==band.position-Vector2(60,50) and Vector2(pos-area.position)==w.strip.position,"Shift-drag moves the saved strip")
+	check(w.panel==panel and w.dock==dock and cfg.scale==100,"Shift-drag keeps independent controls")
+
+func _monitor_change():
+	var w:=Windows.new()
+	var cfg:={"space":3,"scale":175,"windows":{"panel":[.65,.83],"size":[2020,1150],"dock":[.87,.31],"zoom":2.5}}
+	var big:=Vector2(3840,2080)
+	var small:=Vector2(1366,728)
+	w.arrange(cfg,big,Rect2(Vector2.ZERO,big),true)
+	var original:=w.panel
+	var widget:=w.dock
+	w.arrange(cfg,small,Rect2(Vector2.ZERO,small),true)
+	check(w.panel==Rect2(Vector2.ZERO,small) and w.panel.encloses(w.dock),"large preferences fit on a smaller monitor")
+	w.arrange(cfg,big,Rect2(Vector2.ZERO,big),true)
+	check(w.panel==original and w.dock==widget and cfg.scale==175,"returning to a larger monitor restores preferred geometry")
+	w.maximize()
+	w.arrange(cfg,small,Rect2(Vector2.ZERO,small),false)
+	check(w.maximized and w.panel==Rect2(Vector2.ZERO,small),"maximize follows the current monitor")
+	w.arrange(cfg,big,Rect2(Vector2.ZERO,big),false)
+	w.maximize()
+	check(w.panel==original,"restore across monitor changes")
