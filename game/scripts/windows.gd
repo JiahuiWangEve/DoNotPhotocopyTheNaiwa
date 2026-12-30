@@ -3,7 +3,7 @@ extends RefCounted
 # Rectangles are in work-area pixels. Positions in saves are fractions of the
 # travel left on the current monitor. A smaller monitor never overwrites sizes.
 const PANEL := Vector2(864,506)
-const MIN_PANEL := Vector2(688,408)
+const MIN_PANEL_ZOOM := .81
 const CORNERS := [Vector2.ZERO,Vector2.RIGHT,Vector2.ONE,Vector2.DOWN]
 var area := Vector2.ZERO
 var panel := Rect2()
@@ -26,7 +26,10 @@ static func _pair(values:Variant,fallback:Vector2)->Vector2:
 	return fallback
 
 func _fit(dim:Vector2,pos:Vector2)->Rect2:
-	return Rect2(pos.clamp(Vector2.ZERO,area-dim).round(),dim)
+	return Rect2(pos.clamp(Vector2.ZERO,(area-dim).max(Vector2.ZERO)),dim)
+
+static func _scale_for(base:Vector2,room:Vector2)->float:
+	return minf(room.x/base.x,room.y/base.y)
 
 func arrange(cfg:Dictionary,screen:Vector2,band:Rect2,active_timer:bool):
 	area=screen
@@ -36,7 +39,7 @@ func arrange(cfg:Dictionary,screen:Vector2,band:Rect2,active_timer:bool):
 	prefs=cfg.windows
 	maximized=prefs.get("maximized",false)==true
 	var initial:=clampf(minf(screen.x/1500.,screen.y/935.),1.,2.)
-	var zoom:=minf(initial,minf(area.x/PANEL.x,area.y/PANEL.y))
+	var zoom:=minf(initial,_scale_for(PANEL,area))
 	var above:=band.get_center().y>=area.y*.5
 	_default_dock=band.end-Vector2(7,12)*initial
 	if not above:_default_dock.y=maxf(_default_dock.y,band.position.y+146.*initial)
@@ -44,7 +47,7 @@ func arrange(cfg:Dictionary,screen:Vector2,band:Rect2,active_timer:bool):
 	var pos:=Vector2(band.end.x-PANEL.x*zoom,band.position.y-PANEL.y*zoom if above else band.end.y)
 	if int(cfg.space)==3:pos.y=area.y-200.*initial-zoom*PANEL.y
 	# Keep the toolbar reachable when it expands from the ring to a timer.
-	var size:=(PANEL*zoom).floor()
+	var size:=PANEL*zoom
 	var gap:=minf(136.*dock_zoom+10.,area.y)
 	var panel_above:=above or int(cfg.space)==3
 	if panel_above:pos.y=minf(pos.y,maxf(0.,dock.end.y-gap-size.y))
@@ -53,10 +56,14 @@ func arrange(cfg:Dictionary,screen:Vector2,band:Rect2,active_timer:bool):
 	_restore_panel()
 
 func _restore_panel():
+	var available:=_scale_for(PANEL,area)
 	if maximized:
-		panel=Rect2(Vector2.ZERO,area)
+		var size:=PANEL*available
+		panel=Rect2((area-size)*.5,size)
 		return
-	var dim:=_pair(prefs.get("size"),_default_panel.size).clamp(MIN_PANEL.min(area),area).round()
+	# Fit the old free-form preference once without stretching any page.
+	var saved:=_pair(prefs.get("size"),_default_panel.size)
+	var dim:=PANEL*clampf(_scale_for(PANEL,saved),minf(MIN_PANEL_ZOOM,available),available)
 	var at:=_default_panel.position
 	if prefs.has("panel"):
 		at=(area-dim)*_pair(prefs.panel,Vector2.ONE)
@@ -86,11 +93,18 @@ func maximize():
 func corner(pos:Vector2,large:bool)->int:
 	if large and maximized:return -1
 	var box:=panel if large else dock
-	var pad:=18. if large else clampf(10.*dock_zoom,9.,16.)
+	if not box.grow(.01).has_point(pos):return -1
+	var zoom:=box.size.x/PANEL.x if large else dock_zoom
 	for i in CORNERS.size():
 		var c:Vector2=box.position+box.size*CORNERS[i]
-		var diff:Vector2=(c-pos).abs()
-		if diff.x<=pad and diff.y<=pad:return i
+		var d:Vector2=(c-pos).abs()/zoom
+		# Extend inward along both edges. The cutout leaves the fold and
+		# bottom action buttons usable even when the widget is very small.
+		if large:
+			if maxf(d.x,d.y)<=52. and (minf(d.x,d.y)<26. or d.x+d.y<=58.):return i
+		elif i<2:
+			if maxf(d.x,d.y)<=25. and d.x+d.y<=34.:return i
+		elif d.x<=21. and d.y<=27. and (d.x<=10. or d.x+d.y<=24.):return i
 	return -1
 
 func begin(id:String,mouse:Vector2):
@@ -104,9 +118,9 @@ func move(mouse:Vector2):
 	var delta:=mouse-anchor
 	if action=="panel" and maximized:
 		if delta.length()<4.:return
-		var x:=anchor.x/area.x
+		var offset:=(anchor-start.position)/start.size
 		maximize()
-		start=Rect2(anchor-Vector2(x*panel.size.x,anchor.y),panel.size)
+		start=Rect2(anchor-offset*panel.size,panel.size)
 	var large:=action.begins_with("panel")
 	var r:=_fit(start.size,start.position+delta)
 	if action=="band":
@@ -119,12 +133,13 @@ func move(mouse:Vector2):
 		var sign_xy:=c*2.-Vector2.ONE
 		var room:=((area*c-fixed)*sign_xy).abs()
 		var requested:=start.size+delta*sign_xy
-		var dim:=requested.round().clamp(MIN_PANEL.min(room),room)
-		if not large:
-			var base:=Vector2(92,136 if timer else 104)
-			var max_zoom:=minf(4.,minf(room.x/base.x,room.y/base.y))
-			dock_zoom=clampf(requested.dot(base)/base.length_squared(),minf(.76,max_zoom),max_zoom)
-			dim=base*dock_zoom
+		var base:=PANEL if large else Vector2(92,136 if timer else 104)
+		var max_zoom:=_scale_for(base,room)
+		if not large:max_zoom=minf(4.,max_zoom)
+		var min_zoom:=minf(MIN_PANEL_ZOOM if large else .76,max_zoom)
+		var zoom:=clampf(requested.dot(base)/base.length_squared(),min_zoom,max_zoom)
+		var dim:=base*zoom
+		if not large:dock_zoom=zoom
 		r=Rect2(fixed-dim*opposite,dim)
 	if large:panel=r
 	else:dock=r

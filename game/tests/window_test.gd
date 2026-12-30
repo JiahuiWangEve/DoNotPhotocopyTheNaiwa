@@ -14,6 +14,49 @@ func _capture(title:String,r:Rect2):
 func _snap(title:String):
 	await _capture(title,game.windows.panel)
 
+func _check_grips():
+	# Compare the pixels before and after hover. An ornament floating in
+	# the transparent margin must fail even if its click area is correct.
+	game.set_process(false)
+	game.stage.hide()
+	game.hover=""
+	game.queue_redraw()
+	await _settle()
+	var folder:=OS.get_environment("MILKYFROG_VERIFY")
+	var base:=root.get_texture().get_image()
+	for large in [true,false]:
+		var r:Rect2=game.windows.panel if large else game.dock_rect()
+		var z:float=game.panel_zoom if large else game.windows.dock_zoom
+		for i in 4:
+			var corner:Vector2=game.windows.CORNERS[i]
+			var p:=r.position+corner*r.size
+			var dir:=Vector2.ONE-2.*corner
+			var at:=p+dir*(Vector2(28,24) if large else Vector2(8,18))*z
+			game.hover=game._hit(at)
+			_check(game.hover==("gripp" if large else "gripd")+str(i),"visible grip "+str(i))
+			game.queue_redraw()
+			await _settle()
+			var frame:=root.get_texture().get_image()
+			var rect:=Rect2i(p,dir*(40. if large else 26.)*z).abs()
+			var ink:=0
+			var gaps:=0
+			for x in range(rect.position.x,rect.end.x):
+				for y in range(rect.position.y,rect.end.y):
+					var before:=base.get_pixel(x,y)
+					if absf(before.r-frame.get_pixel(x,y).r)>.12:
+						ink+=1
+						if before.a<.85:gaps+=1
+			_check(ink>4 and gaps==0,"resize marks stay on painted corners "+game.hover)
+			if not folder.is_empty() and i==(0 if large else 2):
+				var name:="Panel" if large else "Widget"
+				var crop:=Rect2i(r).grow(5).intersection(Rect2i(Vector2i.ZERO,frame.get_size()))
+				frame.get_region(crop).save_png(folder.path_join("Milkyfrog-Grip-"+name+".png"))
+	game.hover=""
+	game.stage.show()
+	game.set_process(true)
+	game.queue_redraw()
+	await _settle()
+
 func _drag(a:Vector2,b:Vector2):
 	_press(a,true)
 	_check(game.drag_window,"began drag at "+str(a))
@@ -48,13 +91,14 @@ func _run():
 	# Synthetic absolute pointer events use the same hit path as Windows input.
 	for i in 4:
 		var c:Vector2=game.windows.CORNERS[i]
-		var a:Vector2=game.windows.panel.position+game.windows.panel.size*c
+		var a:Vector2=game.windows.panel.position+game.windows.panel.size*c+(Vector2.ONE-2.*c)*Vector2(30,24)*game.panel_zoom
 		var opposite:Vector2=game.windows.panel.end-game.windows.panel.size*c
 		var delta:Vector2=(2.*c-Vector2.ONE)*Vector2(15,8)
 		await _drag(a,a+delta)
+		_check(is_equal_approx(game.windows.panel.size.aspect(),original.size.aspect()),"corner keeps panel aspect")
 		_check((game.windows.panel.end-game.windows.panel.size*c).distance_to(opposite)<1.1,"panel fixed corner")
 		_check(game.dock_rect()==dock and game.stage.position==strip,"independent window")
-		var at:Vector2=game.dock_rect().position+game.dock_rect().size*c
+		var at:Vector2=game.dock_rect().position+game.dock_rect().size*c+(Vector2.ONE-2.*c)*Vector2(9,18)*game.windows.dock_zoom
 		var panel:Rect2=game.windows.panel
 		await _drag(at,at+(2.*c-Vector2.ONE)*5.)
 		_check(game.windows.panel==panel and game.stage.position==strip,"independent widget")
@@ -65,7 +109,7 @@ func _run():
 	_check(game.windows.panel.position!=previous.position,"title move")
 	var moved:Rect2=game.windows.panel
 	await _click("maximize")
-	_check(game.windows.maximized and game.windows.panel.size==game.windows.area,"maximized")
+	_check(game.windows.maximized and game.windows.panel.get_center().is_equal_approx(game.windows.area*.5) and is_equal_approx(game.windows.panel.size.aspect(),original.size.aspect()),"maximized without stretching")
 	await _esc()
 	_check(game.windows.panel==moved and game.show_panel,"restore on Escape")
 	var dbl:=InputEventMouseButton.new()
@@ -87,6 +131,7 @@ func _run():
 	await _click("shop_tools")
 	_check(not game.hits.has("tool_playground") and game.hits.has_all(["tool_focus","tool_album"]),"just two tools")
 	await _snap("Tools-110")
+	await _check_grips()
 	game.d.coins=200
 	await _click("shop_scenes")
 	await _click("space3")
@@ -128,6 +173,7 @@ func _run():
 	await _settle()
 	var pending:int=game.inbox.pending()
 	_check(pending==1,"first arrival pinned")
+	await _check_grips()
 	await _click("collapse")
 	_check(game.hits.has("mail_card") and game._wants_pointer(game._card_rect().get_center()),"pinned while folded")
 	await _capture("Arrival-110",game._card_rect().merge(game.dock_rect()).grow(6))
@@ -171,6 +217,6 @@ func _run():
 	await _snap("MaxHelp-110")
 	await _esc()
 	await _esc()
-	_check(game.cfg.scale==100 and game.windows.panel.size==original.size+Vector2(306,160),"saved geometry after help and restore")
+	_check(game.cfg.scale==100 and is_equal_approx(game.windows.panel.size.aspect(),original.size.aspect()) and is_equal_approx(game.windows.panel.size.y,666.),"old dimensions constrained after help and restore")
 	print("Window checks ",checks," failures ",errors)
 	quit(errors)

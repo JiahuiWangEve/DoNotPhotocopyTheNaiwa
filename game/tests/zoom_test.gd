@@ -68,7 +68,8 @@ func _case(area:Rect2i, mode:int, zoom:int) -> void:
 		var w:=Windows.new()
 		w.arrange(cfg,Vector2(area.size),band,false)
 		var screen:=Rect2(Vector2.ZERO,w.area)
-		check(screen.encloses(w.panel) and screen.grow(.51).encloses(w.dock),tag+" controls stay on this monitor")
+		check(screen.grow(.01).encloses(w.panel) and screen.grow(.51).encloses(w.dock),tag+" controls stay on this monitor")
+		check(is_equal_approx(w.panel.size.aspect(),Windows.PANEL.aspect()),tag+" proportional on creation")
 		if mode!=Game.ROAM and band.end.y+w.panel.size.y<=w.area.y and band.get_center().y<w.area.y*.5:
 			check(w.panel.position.y>=band.end.y-.5,tag+" default panel opens below high pets")
 		if mode!=Game.ROAM and band.position.y>=w.panel.size.y and band.get_center().y>=w.area.y*.5:
@@ -76,7 +77,8 @@ func _case(area:Rect2i, mode:int, zoom:int) -> void:
 		var original:=w.panel
 		var idle:=w.dock
 		w.maximize()
-		check(w.panel==screen and w.corner(Vector2.ZERO,true)==-1,tag+" maximized panel cannot resize")
+		check(w.panel.get_center().is_equal_approx(screen.get_center()) and screen.grow(.01).encloses(w.panel) and w.corner(w.panel.position,true)==-1,tag+" maximized and centered")
+		check(is_equal_approx(w.panel.size.aspect(),Windows.PANEL.aspect()) and (is_equal_approx(w.panel.size.x,w.area.x) or is_equal_approx(w.panel.size.y,w.area.y)),tag+" maximize fills one axis")
 		w.set_timer(true)
 		check(w.dock.size.is_equal_approx(Vector2(92,136)*w.dock_zoom) and screen.grow(.51).encloses(w.dock),tag+" timer fits")
 		w.set_timer(false)
@@ -103,13 +105,17 @@ func _window_controls(area:Rect2i):
 			var at:=before.position+before.size*c
 			var fixed:=before.end-before.size*c
 			check(w.corner(at,large)==i,tag+" recognized")
+			var dir:=Vector2.ONE-2.*c
+			check(w.corner(at+dir*(Vector2(31,24) if large else Vector2(9,17)),large)==i,tag+" grip on visible surface")
+			check(w.corner(at+dir*(Vector2(49,24) if large else Vector2(10,23)),large)==i,tag+" extended hit area")
+			check(w.corner(at+dir*(Vector2(33,33) if large else Vector2(19,17)),large)==-1,tag+" nearby buttons available")
 			w.begin(("panel" if large else "dock")+str(i),at)
 			var delta:=Vector2(53,27) if large else Vector2(23,26)
 			w.move(at+delta*(2.*c-Vector2.ONE))
 			w.finish(cfg)
 			var after:=w.panel if large else w.dock
 			check((after.end-after.size*c).is_equal_approx(fixed),tag+" opposite corner fixed")
-			check(after.size.is_equal_approx(before.size+delta),tag+" independent panel dimensions or proportional widget")
+			check(after.size.x>before.size.x and after.size.y>before.size.y and is_equal_approx(after.size.aspect(),before.size.aspect()),tag+" proportional growth")
 			check((w.dock if large else w.panel)==other and w.strip==band and cfg.scale==100,tag+" other objects unchanged")
 			w.arrange(cfg,size,band,false)
 			check((w.panel if large else w.dock).is_equal_approx(after),tag+" saved size and position")
@@ -118,7 +124,7 @@ func _window_controls(area:Rect2i):
 				w.move(after.position+after.size*c+(2.*c-Vector2.ONE)*size*direction)
 				var bounded:=w.panel if large else w.dock
 				check((bounded.end-bounded.size*c).distance_to(fixed)<.01 and Rect2(Vector2.ZERO,size).grow(.01).encloses(bounded),tag+" bounds keep opposite point")
-				if not large:check(bounded.size.is_equal_approx(Vector2(92,104)*w.dock_zoom),tag+" widget aspect at bounds")
+				check(is_equal_approx(bounded.size.aspect(),before.size.aspect()),tag+" ratio at both limits")
 			w.finish(cfg)
 	var cfg:={"space":1,"x":1.,"y":1.,"scale":100}
 	var w:=Windows.new()
@@ -154,12 +160,12 @@ func _monitor_change():
 	var original:=w.panel
 	var widget:=w.dock
 	w.arrange(cfg,small,Rect2(Vector2.ZERO,small),true)
-	check(w.panel==Rect2(Vector2.ZERO,small) and w.panel.encloses(w.dock),"large preferences fit on a smaller monitor")
+	check(Rect2(Vector2.ZERO,small).grow(.01).encloses(w.panel) and is_equal_approx(w.panel.size.aspect(),Windows.PANEL.aspect()),"legacy sizes fitted to a smaller monitor")
 	w.arrange(cfg,big,Rect2(Vector2.ZERO,big),true)
 	check(w.panel==original and w.dock==widget and cfg.scale==175,"returning to a larger monitor restores preferred geometry")
 	w.maximize()
 	w.arrange(cfg,small,Rect2(Vector2.ZERO,small),false)
-	check(w.maximized and w.panel==Rect2(Vector2.ZERO,small),"maximize follows the current monitor")
+	check(w.maximized and w.panel.get_center().is_equal_approx(small*.5) and is_equal_approx(w.panel.size.y,small.y),"maximize follows the current monitor")
 	w.arrange(cfg,big,Rect2(Vector2.ZERO,big),false)
 	w.maximize()
 	check(w.panel==original,"restore across monitor changes")

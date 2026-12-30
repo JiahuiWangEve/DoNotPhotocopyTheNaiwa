@@ -247,10 +247,12 @@ func _metrics():
 	var r:=windows.panel
 	panel_x=roundi(r.position.x)
 	panel_y=roundi(r.position.y)
-	wide_page=page in [2,4] and r.size.x>=1060. and r.size.x>=1.5*r.size.y
+	# Keep the same layout throughout a corner drag. Larger monitors use
+	# the two-column Family and Album even before the panel is maximized.
+	wide_page=page in [2,4] and (windows.maximized or windows.area.x>=1840. and windows.area.y>=1148.)
 	# Page changes must not move the sidebar, title buttons or window grips.
 	panel_zoom=minf(r.size.x/864.,r.size.y/506.)
-	panel_size=r.size/panel_zoom
+	panel_size=windows.PANEL
 	body_area=Rect2(Vector2(205,78),panel_size-Vector2(239,107))
 	body_zoom=panel_zoom
 	if wide_page:
@@ -258,7 +260,7 @@ func _metrics():
 		body_area.size*=panel_zoom/body_zoom
 		body_origin=r.position+body_area.position*(panel_zoom-body_zoom)
 	else:
-		body_origin=r.position+(panel_size-Vector2(864,506))*.5*panel_zoom
+		body_origin=r.position
 	if album_replay:
 		var frame:=Wide.replay_frame(body_area) if wide_page else ALBUM_FRAME
 		album_replay.resize_frame(frame.size)
@@ -294,14 +296,22 @@ func _card_rect()->Rect2:
 	return Rect2(pos,size)
 
 func _corner_mark(r:Rect2,large:bool):
-	var corner:=windows.corner(hovered+view_offset,large)
-	if corner<0 or hover!="grip"+("p" if large else "d")+str(corner):return
-	_canvas()
+	var prefix:="gripp" if large else "gripd"
+	if not hover.begins_with(prefix):return
+	var corner:=int(hover.right(1))
+	var zoom:=panel_zoom if large else windows.dock_zoom
+	_canvas(r.position,zoom)
 	var point:Vector2=windows.CORNERS[corner]
-	var at:=r.position+r.size*point
+	var at:=r.size/zoom*point
 	var dir:=Vector2.ONE-point*2.
-	for i in [10.,15.]:
-		draw_line(at+dir*Vector2(4,i),at+dir*Vector2(i,4),GREEN,2.,true)
+	# The panel includes a transparent margin around a 29-unit fillet.
+	# Both strokes sit on the paper, in the same units as the shell.
+	if large:
+		draw_line(at+dir*Vector2(20,27),at+dir*Vector2(28,19),GREEN,1.8,true)
+		draw_line(at+dir*Vector2(21,32),at+dir*Vector2(33,20),GREEN,1.8,true)
+	else:
+		draw_line(at+dir*Vector2(3,19),at+dir*Vector2(7,15),GREEN,1.5,true)
+		draw_line(at+dir*Vector2(3,24),at+dir*Vector2(9,18),GREEN,1.5,true)
 
 func _draw():
 	if not d or not stage:return
@@ -1071,10 +1081,10 @@ func _tools():
 	for i in tools.size():
 		var row:Array=tools[i]
 		var id:String=row[0]
-		var y:=134+i*158
+		var y:=143+i*176
 		var owned:bool=d[id+"_owned"]
 		var cost:int=row[1]
-		well(Rect2(205,y,625,146),Color("eadbc1"),16)
+		well(Rect2(205,y-9,625,164),Color("eadbc1"),16)
 		if i==0:
 			shadow(269,y+112,40.,5.)
 			art(atlas.tomato,Rect2(226,y+27,86,86))
@@ -1091,8 +1101,6 @@ func _tools():
 		var hint:=tx("已解锁","Owned") if owned else tx("永久使用","One-time purchase")
 		if not owned and d.coins<cost:hint=tx("还差 %d 枚","Need %d more")%(cost-d.coins)
 		label(hint,674,y+100,13,GREEN if owned else SOFT,142,true)
-	_coin(217,462,10.)
-	label(tx("挂机每分钟得 1 枚奶币。发现新成员得 %d 枚，重复成员得 %d 枚。","Earn 1 coin per minute, %d per discovery and %d per repeat.")%[model.FRESH_COINS,model.REPEAT_COINS],239,462,14,SOFT,582)
 
 func _album_story()->int:
 	if album_index<0 or album_index>=cfg.album.size():return -1

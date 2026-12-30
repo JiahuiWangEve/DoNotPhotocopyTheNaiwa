@@ -1,5 +1,5 @@
 Milkyfrog   /   Please Don't Photocopy Milkyfrog
-Windows x64, version 1.10.0
+Windows x64, version 1.10.1
 
 Extract the entire archive and open Milkyfrog.exe. Keep MilkyDesk.exe beside it for click-through in empty areas, the system tray and the startup shortcut. No installation or internet connection is needed. Choose EN at the bottom of the sidebar for English.
 
@@ -21,7 +21,7 @@ You start with 35 coins and earn one per minute, plus 20 for a discovery or 32 f
 
 Windows, tips and messages
 
-Drag the title bar to move the panel. Double-click the title bar or click the square in the upper right to maximize or restore it. Drag any corner to change its width and height. Esc takes you back one step at a time, restores a maximized panel, then folds it.
+Drag the title bar to move the panel. Double-click the title bar or click the square in the upper right to maximize or restore it. Drag inside any rounded corner to resize the panel proportionally. Esc takes you back one step at a time, restores a maximized panel, then folds it.
 
 Drag the four dots at the top of the widget to move it on its own. Drag any corner to resize it proportionally. In Corner and Horizontal walk, hold Shift while dragging the dots to move the whole row of pets. The panel, widget and pets each keep their own size.
 

@@ -87,7 +87,7 @@ const LESSONS := {
 		"拖顶部四点移动挂件，拖任意一角等比缩放。桌角模式和横向散步时，按住 Shift 拖顶部四点能移动整排角色。","Drag the four dots to move the widget. Drag any corner to resize it proportionally. In Corner and Horizontal walk, hold Shift and drag the dots to move the whole row of pets."]],
 	"panel":[
 		["panel","把窗口摆舒服","Make the panel your own","双击标题栏放大或还原","Double-click the title bar",
-		"拖标题栏移动窗口，双击最大化或还原。拖任意一角调整尺寸，对角保持原位。按 F1 看当前页教程，点右上角「收起」折回挂件。","Drag the title bar to move. Double-click to maximize or restore. Resize at any corner. The opposite corner stays put. Press F1 for page help. Click Fold to hide the panel."]],
+		"拖标题栏移动窗口，双击最大化或还原。拖圆角内的斜线等比缩放，对角保持原位。按 F1 看当前页教程，点右上角「收起」折回挂件。","Drag the title bar to move. Double-click to maximize or restore. Drag inside any corner to resize proportionally. Press F1 for page help. Click Fold to hide the panel."]],
 	"inbox":[
 		["frog + coin","错过了什么？","What did I miss?","点信封看最近消息","Open the envelope",
 		"新成员到来和离线收获等重要消息会留在桌面上，点 × 收起。奖励已经到账，关掉消息也不会丢。点信封能翻看最近的记录。","Important news like new arrivals and offline rewards stays on the desktop. Click × to dismiss it. Your rewards are already yours. Open the envelope to read recent messages."],
