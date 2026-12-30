@@ -31,6 +31,11 @@ enum Startup { OFF=40, ON, MOVED, FAILED, CONFLICT, UNAVAILABLE }
 var startup_state:int = Startup.UNAVAILABLE
 var updater := preload("res://scripts/updater.gd").new()
 var update_status := ""
+var release_open:=false
+var release_page:=0
+var release_lines:=PackedStringArray()
+var release_info:Dictionary={}
+const RELEASE_ROWS:=8
 enum Finish {SHELL=1, KEY, GLASS, BED, SHADOW, LAMP}
 var digits:=SystemFont.new()
 var brand:=SystemFont.new()
@@ -45,6 +50,7 @@ var hits := {}
 var hover := ""
 var page := 0
 var show_panel := true
+var playground:=false
 var selected := 0
 var family_pick := -1
 var trait_target := -1
@@ -129,6 +135,11 @@ func lamp(x:float,y:float,on:bool,size:=4.0):
 func shadow(x:float,y:float,w:float,h:=9.0):
 	surface(Rect2(x-w,y-h,w*2,h*2),Color(.32,.20,.08,.42),Finish.SHADOW,0)
 
+func _unknown_pet(x:float,y:float,size:int):
+	# Size comes from the slot alone, so even the shadow gives no clue.
+	shadow(x,y+size*.61,size*.46,size*.085)
+	display("?",Rect2(x-size*.5,y-size*.5,size,size),size,SOFT)
+
 func rule(x:float,y:float,w:float):
 	draw_line(Vector2(x,y),Vector2(x+w,y),Color(.41,.30,.15,.25),1.)
 	draw_line(Vector2(x,y+1),Vector2(x+w,y+1),Color(1,.99,.88,.86),1.)
@@ -207,11 +218,14 @@ func page_available(i:int) -> bool:
 	return PAGES.has(i) and (i!=1 or d.focus_owned) and (i!=4 or d.album_owned)
 
 func dock_hidden()->bool:
-	return not show_panel and cfg.get("hide_ui",false)
+	return playground or (not show_panel and cfg.get("hide_ui",false))
 
 func _draw():
 	if not d or not stage: return
 	hits.clear()
+	if playground:
+		draw_rect(Rect2(-1,-1,width+2,top+202),Color("f6f1e8"))
+		return
 	if dock_hidden() or (cfg.space==3 and get("taking_shot")):return
 	if show_panel:
 		draw_set_transform(Vector2(panel_x,panel_y))
@@ -225,6 +239,12 @@ func _draw():
 			6: _options()
 		draw_set_transform(Vector2.ZERO)
 	_dock()
+	if release_open:
+		hits.clear()
+		draw_set_transform(Vector2(panel_x,panel_y))
+		_release_dialog()
+		draw_set_transform(Vector2.ZERO)
+		return
 	if (reset_pending or trait_target>=0) and show_panel:
 		# The confirmation takes over the entire panel, including dock hit targets.
 		hits.clear()
@@ -266,12 +286,11 @@ func _dock_avatar():
 		display(fmt(model.copy_seconds_left()),Rect2(p.x-20,p.y,40,16),14)
 	else:
 		var id:int=stage._held.id if drop_preview else model.preview()
-		if id<0:
-			display("?",Rect2(p-Vector2(20,20),Vector2(40,40)),29,SOFT)
+		if id<0 or d.counts[id]<=0:
+			_unknown_pet(p.x,p.y-3,26)
 		else:
-			var known:bool=d.counts[id]>0
 			shadow(p.x,p.y+18,21.,4.)
-			art(atlas.pets[id],Rect2(p-Vector2(18.5,19.5),Vector2(37,37)),Color.WHITE if known else Color(.35,.31,.23,.66))
+			art(atlas.pets[id],Rect2(p-Vector2(18.5,19.5),Vector2(37,37)))
 		if not d.auto_print and not drop_preview:
 			draw_circle(p+Vector2(19,19),8.,LCD,true,-1.,true)
 			ico("pause",p.x+19,p.y+19,11,SUN)
@@ -333,20 +352,23 @@ func _frame():
 	btn("sound",Rect2(693,29,39,32),"",PAPER,INK,"silent" if cfg.mute else "sound")
 	btn("collapse",Rect2(745,29,84,32),tx("收起","Fold"),PAPER,INK)
 
-func _copy_preview(id:int, center:float, tint:Color,limit:=112.):
+func _copy_preview(id:int, center:float,limit:=112.):
+	if id<0 or d.counts[id]<=0:
+		_unknown_pet(center,156,58)
+		return
 	var height:float = {0:120.,1:83.,6:51.,16:34.}.get(id,116.)
 	var ratio:float=float(atlas.pets[id].get_width())/atlas.pets[id].get_height()
 	var w:=minf(height*ratio,limit)
 	height=w/ratio
 	shadow(center,213,minf(w*.85,limit*.75))
-	art(atlas.pets[id],Rect2(center-w*.5,214-height,w,height),tint)
+	art(atlas.pets[id],Rect2(center-w*.5,214-height,w,height))
 
 func _parent(slot:int,center:int):
 	var id:int=d.source if slot==0 else d.partner
 	var key:="parent%d"%slot
 	var hit:=Rect2(center-54,86,108,156)
 	if hover==key:well(hit,Color("f3e6c9"),15)
-	_copy_preview(id,center,Color.WHITE,88.)
+	_copy_preview(id,center,88.)
 	for i in 2:
 		var k:="turn%d%d"%[slot,i]
 		var x:=center+(-55 if i==0 else 55)
@@ -383,11 +405,7 @@ func _copier():
 	art(atlas.printer,Rect2(machine-59,99,118,116))
 	label(tx("繁育","Pairing") if pair else tx("原样复印","Copy"),machine-54,232,13,SOFT,108,true,true)
 	var dest:=740 if pair else 720
-	if target<0:
-		display("?",Rect2(dest-40,115,80,80),59,SOFT)
-	else:
-		_copy_preview(target,dest,Color.WHITE if known else Color(.35,.31,.23,.66))
-		if not known:label("?",dest-31,192 if target in [6,16] else 163,19 if target in [6,16] else 26,WHITE,62,true,true)
+	_copy_preview(target,dest)
 	var predicted:=model.name_of(target) if known else (tx("随亲本","Either parent") if target<0 else tx("新成员","New species"))
 	label(predicted,dest-75,232,14,GREEN if not known else INK,150,true,true)
 	if target>=0:action("offspring",Rect2(dest-60,90,120,151))
@@ -413,13 +431,12 @@ func _copier():
 	var quick:bool=model.duration()<model.REGULAR_SECONDS
 	if d.banked_seconds>0.:
 		label(tx("待抵扣  %s","Time saved  %s")%fmt(d.banked_seconds),347,451,13,SOFT,289,true)
-	if quick:
-		label(tx("新成员快速繁育","Quick discovery"),648,451,14,GREEN,179,true,true)
-	else:
-		var price:int=model.rush_price()
-		var finish:bool=model.duration()-d.progress<=model.RUSH_SECONDS
-		var caption:=tx("立即完成","Finish now") if finish else tx("加急 15 分钟","Rush 15 min")
-		btn("rush",Rect2(648,433,179,36),caption+"   "+str(price),SUN if d.coins>=price else PAPER,INK,"coin",14)
+	elif quick:
+		label(tx("新成员快速繁育","Quick discovery"),347,451,14,GREEN,289,true,true)
+	var price:int=model.rush_price()
+	var finish:bool=model.duration()-d.progress<=model.RUSH_SECONDS
+	var caption:=tx("立即完成","Finish now") if finish else tx("加急 15 分钟","Rush 15 min")
+	btn("rush",Rect2(648,433,179,36),caption+"   "+str(price),SUN if d.coins>=price else PAPER,INK,"coin",14)
 
 func _select_parent():
 	var slot:="A" if selecting==0 else "B"
@@ -438,13 +455,16 @@ func _select_parent():
 		var key:="choose%d"%i
 		var chosen:bool=(d.source if selecting==0 else d.partner)==i
 		if chosen or key==hover:keycap(rect,SUN if chosen else WHITE,false,12)
-		var h:float={1:73.,6:54.,16:39.}.get(i,96.)
-		h=minf(h,(stride-14.)*atlas.pets[i].get_height()/atlas.pets[i].get_width())
-		shadow(rect.get_center().x,y+108,31,5.)
-		art(atlas.pets[i],Rect2(x+5,y+109-h,stride-14,h),Color.WHITE if unlocked else Color(.31,.27,.20,.36))
-		label(model.name_of(i) if unlocked else "?",x+2,y+126,14,INK,stride-8,true,chosen)
+		if unlocked:
+			var h:float={1:73.,6:54.,16:39.}.get(i,96.)
+			h=minf(h,(stride-14.)*atlas.pets[i].get_height()/atlas.pets[i].get_width())
+			shadow(rect.get_center().x,y+108,31,5.)
+			art(atlas.pets[i],Rect2(x+5,y+109-h,stride-14,h))
+			label(model.name_of(i),x+2,y+126,14,INK,stride-8,true,chosen)
+		else:
+			_unknown_pet(rect.get_center().x,y+65,44)
 		action(key,rect)
-	if not cloning:label(tx("亲本会留在图鉴里。点剪影可查看配方。","Parents stay in your family. Tap a silhouette for a clue."),210,436,15,SOFT,442)
+	if not cloning:label(tx("亲本会留在图鉴里。点问号可查看配方。","Parents stay in your family. Tap ? for a clue."),210,436,15,SOFT,442)
 	btn("back",Rect2(687,415,139,42),tx("返回","Back"))
 
 func _recipes():
@@ -474,7 +494,10 @@ func _recipes():
 		else:well(r,MILK,11)
 		for j in 2:
 			var parent:int=a if j==0 else b
-			art(atlas.pets[parent],Rect2(x+10+60*j,y+9,42,44),Color.WHITE if d.counts[parent]>0 else Color(.52,.43,.28,.54))
+			if d.counts[parent]>0:
+				art(atlas.pets[parent],Rect2(x+10+60*j,y+9,42,44))
+			else:
+				_unknown_pet(x+31+60*j,y+28,26)
 		label("+",x+50,y+31,16,SOFT,19,true,true)
 		label("%s × %s"%[model.name_of(a),model.name_of(b)],x+125,y+20,14,INK,166,false,true)
 		var result:String=model.name_of(p[2]) if d.counts[p[2]]>0 else "?"
@@ -545,9 +568,12 @@ func _reward_card(active:Array):
 		well(r,Color("f6dc9e") if known else Color("e3d2b2"),13)
 	ico("star",779,130,20,Color("a96818") if known else SOFT)
 	label(tx("全收集","Collection"),737,154,13,INK,83,true,true)
-	shadow(779,240,34,5.)
-	art(atlas.pets[id],Rect2(740,174,77,64),Color.WHITE if known else Color(.35,.28,.16,.4))
-	label(model.name_of(id) if known else "???",737,257,14,INK,83,true,true)
+	if known:
+		shadow(779,240,34,5.)
+		art(atlas.pets[id],Rect2(740,174,77,64))
+		label(model.name_of(id),737,257,14,INK,83,true,true)
+	else:
+		_unknown_pet(779,209,42)
 	if not known:
 		label("%d / %d"%[discovered(true).size(),model.BREEDABLE.size()],737,293,13,SOFT,83,true,true)
 	elif id in active:
@@ -572,11 +598,14 @@ func _family():
 		if chosen or hover==key:
 			var tint:=Color("ffcf75") if family_pick==i else Color("f8e8c6")
 			keycap(rect,tint if chosen else WHITE,false,12)
-		var h:float = {1:58.,6:41.,16:29.}.get(i,75.)
-		h=minf(h,62.*atlas.pets[i].get_height()/atlas.pets[i].get_width())
-		shadow(x+35,y+94,26,4.5)
-		art(atlas.pets[i],Rect2(x+4,y+95-h,62,h), Color.WHITE if known else Color(0.35,0.28,0.16,0.4))
-		label(model.name_of(i) if known else "???",x+1,y+109,13,INK if known else SOFT,68,true,chosen)
+		if known:
+			var h:float = {1:58.,6:41.,16:29.}.get(i,75.)
+			h=minf(h,62.*atlas.pets[i].get_height()/atlas.pets[i].get_width())
+			shadow(x+35,y+94,26,4.5)
+			art(atlas.pets[i],Rect2(x+4,y+95-h,62,h))
+			label(model.name_of(i),x+1,y+109,13,INK,68,true,chosen)
+		else:
+			_unknown_pet(x+35,y+57,42)
 		if n>0:
 			box(Rect2(x+37,y+4,29,17),LCD,7)
 			label("×%d"%n,x+37,y+12,11,GLOW,29,true,true)
@@ -775,37 +804,50 @@ func _trait_shop():
 		if not can_add:hits.erase("variant%d"%t)
 
 func _tools():
-	for i in 2:
-		var focus:=i==0
-		var y:=82+i*163
-		var owned:bool=d.focus_owned if focus else d.album_owned
-		var cost:int=model.FOCUS_COST if focus else model.ALBUM_COST
-		var title:=tx("番茄钟","Focus timer") if focus else tx("纪念册","Photo album")
-		var line1:=tx("自定义专注和休息时长，查看近七天记录。","Set work and break times. See your week.") if focus else tx("自动记录首次互动和小剧场首演，也能随时拍照。","Capture first encounters, skits and snapshots.")
-		var line2:=tx("每专注 5 分钟，得 2 奶币，繁育推进 1 分钟。","Every 5 min earns 2 coins and 1 min off breeding.") if focus else tx("保留最近 60 张，可重演互动和小剧场。","Keep 60 photos and replay encounters and skits.")
-		well(Rect2(205,y,625,148),Color("eadbc1"),18)
-		if focus:
-			shadow(278,y+121,51.,6.)
-			art(atlas.tomato,Rect2(226,y+22,105,102))
-		else:
-			# A small instant print, using the actual pet artwork.
-			draw_set_transform(Vector2(panel_x+277,panel_y+y+73),-.11)
-			keycap(Rect2(-46,-51,92,104),WHITE,false,7)
-			well(Rect2(-39,-44,78,75),MINT,4)
-			art(atlas.poses_by_name.mini_heart,Rect2(-33,-42,66,72))
+	var tools:=[
+		["focus",model.FOCUS_COST,tx("番茄钟","Focus timer"),
+			tx("自定义专注和休息时长，查看近七天记录。","Set work and break times. See your week."),
+			tx("专注 5 分钟，得 2 奶币，繁育快 1 分钟。","Every 5 min earns 2 coins and 1 min off breeding.")],
+		["album",model.ALBUM_COST,tx("纪念册","Photo album"),
+			tx("自动抓拍新互动和小剧场首演，保留最近 60 张。","Capture new encounters and skit premieres."),
+			tx("点「重演」，让原班演员在照片里再演一次。","Replay the original cast in your last 60 photos.")],
+		["playground",model.PLAYGROUND_COST,tx("游乐场","Playground"),
+			tx("全屏和奶家人玩，随便点都不会碰到桌面。","Play full screen without clicking the desktop."),
+			tx("按 Esc 或点右键返回。","Press Esc or right-click to return.")]
+	]
+	for i in tools.size():
+		var row:Array=tools[i]
+		var id:String=row[0]
+		var y:=79+i*117
+		var owned:bool=d[id+"_owned"]
+		var cost:int=row[1]
+		well(Rect2(205,y,625,106),Color("eadbc1"),16)
+		if i==0:
+			shadow(260,y+89,36.,4.)
+			art(atlas.tomato,Rect2(223,y+15,75,73))
+		elif i==1:
+			draw_set_transform(Vector2(panel_x+260,panel_y+y+52),-.11)
+			keycap(Rect2(-32,-36,64,72),WHITE,false,6)
+			well(Rect2(-27,-31,54,53),MINT,4)
+			art(atlas.pets[0],Rect2(-22,-30,44,51))
 			draw_set_transform(Vector2(panel_x,panel_y))
-		label(title,350,y+38,20,INK,290,false,true)
-		label(line1,350,y+77,14,SOFT,319)
-		label(line2,350,y+103,14,SOFT,319)
-		var id:="focus" if focus else "album"
-		var text:=tx("打开","Open") if owned else tx("解锁  %d","Unlock  %d")%cost
-		btn("tool_"+id,Rect2(680,y+44,129,39),text,MINT if owned else SUN,INK,"" if owned else "coin")
+		else:
+			shadow(245,y+88,23.,3.)
+			shadow(280,y+88,17.,3.)
+			art(atlas.pets[0],Rect2(219,y+10,48,78))
+			art(atlas.pets[9],Rect2(260,y+22,43,55))
+		label(row[2],318,y+24,19,INK,324,false,true)
+		label(row[3],318,y+54,14,SOFT,350)
+		label(row[4],318,y+77,14,SOFT,350)
+		var text:=tx("解锁  %d","Unlock  %d")%cost
+		if owned:text=tx("进入","Play") if i==2 else tx("打开","Open")
+		btn("tool_"+id,Rect2(680,y+23,129,39),text,MINT if owned else SUN,INK,"" if owned else "coin")
 		var hint:=tx("已解锁","Owned") if owned else tx("永久使用","One-time purchase")
-		if not owned and d.coins<cost: hint=tx("还差 %d 枚","Need %d more")%(cost-d.coins)
-		label(hint,674,y+105,13,GREEN if owned else SOFT,142,true)
-	rule(209,416,619)
-	_coin(230,449,10.)
-	label(tx("挂机每分钟得 1 枚奶币。发现新成员得 %d 枚，重复成员得 %d 枚。","Earn 1 coin per minute, %d per discovery and %d per repeat.")%[model.FRESH_COINS,model.REPEAT_COINS],253,449,14,SOFT,565)
+		if not owned and d.coins<cost:hint=tx("还差 %d 枚","Need %d more")%(cost-d.coins)
+		label(hint,674,y+81,13,GREEN if owned else SOFT,142,true)
+	rule(209,435,619)
+	_coin(230,457,10.)
+	label(tx("挂机每分钟得 1 枚奶币。发现新成员得 %d 枚，重复成员得 %d 枚。","Earn 1 coin per minute, %d per discovery and %d per repeat.")%[model.FRESH_COINS,model.REPEAT_COINS],253,457,14,SOFT,565)
 
 func _album_story()->int:
 	if album_index<0 or album_index>=cfg.album.size():return -1
@@ -843,8 +885,8 @@ func _album():
 		label(e.date,219,287,13,SOFT,596,true)
 	else:
 		art(atlas.pets[0],Rect2(421,98,196,121))
-		label(tx("把奶蛙的摸鱼现场拍下来","Catch a moment at the office"),211,249,18,INK,614,true,true)
-		label(tx("特殊互动和小剧场也会自动留影。","Encounters and skits are saved here too."),211,277,14,SOFT,614,true)
+		label(tx("等一场特别的相遇","Waiting for a special encounter"),211,249,18,INK,614,true,true)
+		label(tx("遇见新互动时，会自动拍下第一张照片。","New encounters are photographed automatically."),211,277,14,SOFT,614,true)
 	btn("prev",Rect2(205,324,48,37),"",WHITE,INK,"left")
 	label("%d / %d"%[album_index+1 if n else 0,n],257,342,15,INK,90,true,true)
 	btn("next",Rect2(350,324,48,37),"",WHITE,INK,"right")
@@ -856,10 +898,65 @@ func _album():
 		if album_replay:btn("replay",Rect2(713,324,121,37),tx("停止","Stop"),SUN,INK,"pause")
 		else:btn("replay",Rect2(713,324,121,37),tx("重演","Replay"),WHITE,INK,"refresh")
 	rule(207,381,619)
-	label(tx("自动留存首次互动和小剧场首演，保留最近 60 张。","Keep 60 photos, including first encounters and premieres."),205,422,14,SOFT,625,true)
+	var encountered:=false
+	for key in d.encounters:
+		if key in ENCOUNTER_TITLES:
+			encountered=true
+			break
+	if not encountered:
+		label(tx("把一个角色拖到另一个角色身上再松手，试试哪对搭档能触发特殊互动。","Drag one pet onto another and let go to try a special encounter."),205,422,14,GREEN,625,true)
+	else:
+		label(tx("自动留存首次互动和小剧场首演，保留最近 60 张。","Keep 60 photos, including first encounters and premieres."),205,422,14,SOFT,625,true)
+
+func _prepare_release_notes():
+	release_page=0
+	release_lines.clear()
+	release_info=updater.offer.duplicate()
+	var notes:String=release_info.get("notes","")
+	if notes.is_empty():
+		notes=tx("这个版本还没有更新公告。","No release notes were provided for this version.")
+	var paragraph:=TextParagraph.new()
+	paragraph.width=574.
+	paragraph.break_flags=TextServer.BREAK_MANDATORY|TextServer.BREAK_WORD_BOUND|TextServer.BREAK_ADAPTIVE
+	paragraph.add_string(notes,ui_font,16)
+	for i in paragraph.get_line_count():
+		var bounds:=paragraph.get_line_range(i)
+		release_lines.append(notes.substr(bounds.x,bounds.y-bounds.x).strip_edges())
+
+func _release_pages()->int:
+	return maxi(1,ceili(float(release_lines.size())/RELEASE_ROWS))
+
+func _release_dialog():
+	var offer:=release_info
+	var tag:String=offer.get("tag","")
+	var version:="v"+str(ProjectSettings.get_setting("application/config/version"))
+	var busy:=not updater._state.is_empty()
+	box(Rect2(10,8,844,488),Color(.19,.14,.06,.48),29)
+	surface(Rect2(102,31,660,442),PAPER,Finish.SHELL,26)
+	art(atlas.icon,Rect2(133,57,49,49))
+	label(tx("发现新版本  ","Update available  ")+"v"+tag.trim_prefix("v"),196,69,23,INK,495,false,true)
+	var amount:="%.1f MB"%(int(offer.get("bytes",0))/1048576.)
+	label(tx("当前版本  ","Installed  ")+version+"    ·    "+amount,197,97,14,SOFT,490)
+	well(Rect2(131,122,602,220),WHITE,15)
+	var start:=release_page*RELEASE_ROWS
+	for i in mini(RELEASE_ROWS,release_lines.size()-start):
+		label(release_lines[start+i],146,144+i*25,16,INK,574)
+	var pages:=_release_pages()
+	if pages>1:
+		if release_page>0:btn("release_prev",Rect2(577,351,39,28),"",WHITE,INK,"left")
+		label("%d / %d"%[release_page+1,pages],617,365,14,SOFT,76,true,true)
+		if release_page+1<pages:btn("release_next",Rect2(694,351,39,28),"",WHITE,INK,"right")
+	label(tx("更新时会自动保存进度并重启游戏。","Your game will save and restart after downloading."),135,365,14,GREEN,435)
+	btn("release_later",Rect2(348,396,172,45),tx("后台更新","Run in background") if busy else tx("稍后再说","Later"),WHITE)
+	if busy:
+		well(Rect2(535,396,197,45),MINT)
+		label(updater.label_text(d.lang=="en"),535,418,16,INK,197,true,true)
+	else:
+		btn("release_install",Rect2(535,396,197,45),tx("立即更新","Update now"),SUN,INK,"",16)
 
 func _update_hint()->String:
 	match update_status:
+		"available":return tx("有新版本","Update available")
 		"latest":return tx("已是最新版本","Up to date")
 		"updated":return tx("更新成功","Update installed")
 		"network":return tx("更新失败 · 连接中断","Connection failed")
@@ -873,7 +970,7 @@ func _update_hint()->String:
 		_:return tx("更新失败，请重试","Update failed")
 
 func _update_failed()->bool:
-	return update_status not in ["","latest","updated"]
+	return update_status not in ["","latest","updated","available"]
 
 func _options():
 	var layouts:=[1,0,3]
@@ -916,6 +1013,7 @@ func _options():
 		btn("boost%d"%i,r,"%d×"%rate,SUN if model.debug_enabled and model.debug_rate==rate else WHITE)
 	var retry:=_update_failed() and update_status!="unsupported"
 	var caption:=tx("重试更新","Retry update") if retry else updater.label_text(d.lang=="en")
+	if update_status=="available":caption=tx("查看更新","View update")
 	btn("update",Rect2(205,437,138,42),caption,MINT,INK,"",15)
 	var version:="v"+str(ProjectSettings.get_setting("application/config/version"))
 	if update_status.is_empty():

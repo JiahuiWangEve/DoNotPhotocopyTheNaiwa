@@ -247,7 +247,7 @@ var _captured := false
 var _shuffle: Array[int] = []
 
 
-func setup(pet_textures: Array, prop_textures: Array, _printer_texture: Texture2D, font: Font) -> void:
+func setup(pet_textures: Array, prop_textures: Array, _printer_texture: Texture2D, font: Font, masks:Dictionary={}) -> void:
 	_laugh_voice = AudioStreamPlayer.new()
 	_laugh_voice.stream = LAUGH_AUDIO
 	_laugh_voice.volume_db = -13
@@ -258,7 +258,7 @@ func setup(pet_textures: Array, prop_textures: Array, _printer_texture: Texture2
 	material = skin
 	_tex = pet_textures
 	_poses = _tex[0].get_meta("extra_poses", {}) if not _tex.is_empty() and _tex[0] else {}
-	_alpha_cache.clear()
+	_alpha_cache=masks.duplicate()
 	for frame in _poses.get("cat_turn",[]): _bitmap(frame)
 	for image in pet_textures + expressions + LAUGH_PAGES + [PUP_LAUGH] + prop_textures:
 		if image: _bitmap(image)

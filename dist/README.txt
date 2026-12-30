@@ -1,5 +1,5 @@
 Milkyfrog   /   Please Don't Photocopy Milkyfrog
-Windows x64, version 1.9.7
+Windows x64, version 1.9.8
 
 Extract the entire archive and open Milkyfrog.exe. Keep MilkyDesk.exe beside it for click-through in empty areas, the system tray and the startup shortcut. No installation or internet connection is needed. Choose EN at the bottom of the sidebar for English.
 
@@ -13,11 +13,9 @@ Choose Try a new pair to look for a new species. Recipes lists 20 pairings acros
 
 Collect all 14 species to receive your first deepmilk, including on existing saves. To make another, drag deepmilk onto the progress ring or select it in Family and choose Clone. It cannot breed with other species. Try clicking it when happy.
 
-Choose Settings → Update game to check GitHub for a newer official release. Only this button needs internet access. Keep the game in a writable folder. If the download stalls or fails, the game tries a mirror. It checks the file size and SHA-256 against GitHub's records before saving and restarting. If the update fails, check the message in Settings and choose Retry update.
-
 Your first three discoveries take one minute each. The next three take 10, 20 and 30 minutes. Later discoveries, repeats and clones take one hour each. Short and hour-long jobs keep separate progress when you change parents.
 
-You can rush an hour-long job several times. Each 15-minute skip costs twice as much as the last, starting at 30 coins. With 15 minutes or less left, choose Finish now. The game rounds the remaining time up to the next 30 seconds and charges 1, 2, 4 or 8 coins per interval depending on how many times you've rushed this job. The price resets for the next job.
+You can rush from the very first job. The first skip costs one coin per 30 seconds, rounded up. The rate doubles with each skip on the same job and resets for the next job. Each skip covers up to 15 minutes. With 15 minutes or less left, choose Finish now. A full minute on your first job costs 2 coins.
 
 You start with 35 coins and earn one per minute, plus 20 for a discovery or 32 for a repeat.
 
@@ -55,9 +53,15 @@ Behind apps keeps pets under other windows. Press Win+D to show your desktop. Do
 
 Start at login is off by default. Turning it on creates Milkyfrog.lnk in your Windows account's Startup folder. If you move the game folder, launch the game from its new location and choose Update path. Turn the option off to remove the shortcut.
 
-Focus and Album
+Milkyfrog checks GitHub Releases in the background each time it starts. If a newer version is available, you can read the release notes and decide whether to update now or later. The download starts only after you confirm. If the check fails, you can keep playing. Choose Settings → Update game to check again.
 
-Open Shop and choose Tools to unlock Focus for 25 coins or Album for 40. Both unlocks last for the current save and add the tool to the sidebar.
+Keep the game in a writable folder. If the download stalls or fails, the game tries a mirror. It checks the file size and SHA-256 against GitHub's records before saving and restarting. If the update fails, check the message in Settings and choose Retry update.
+
+Focus, Album and Playground
+
+Open Shop and choose Tools to unlock Focus for 25 coins, Album for 40 or Playground for 25. Each unlock lasts for the current save. Focus and Album appear in the sidebar.
+
+Choose Playground in Shop under Tools to play full screen with the pets currently on your desktop. Clicks on the background stay in the game. Press Esc or right-click to return to your previous layout and furniture.
 
 Focus defaults to 25 minutes of work, a 5-minute break and a 15-minute break every fourth session. Every five accumulated minutes of focus earn 2 coins and advance breeding by one minute. If breeding is paused, the extra time is saved until you resume. Choose automatic cycles or count up after focus. The clock disappears from the dock when the timer stops.
 

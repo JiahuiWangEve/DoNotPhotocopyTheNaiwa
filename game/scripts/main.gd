@@ -31,6 +31,9 @@ var tray_front := false
 var profile := "user://"
 var profile_dir := ""
 var screen_refresh := 0.
+var desktop_stage:Stage
+var _was_topmost:=false
+var _release_pending:=false
 const ROAM := 3
 
 func _ready():
@@ -71,25 +74,12 @@ func _ready():
 	_restore_cast(offline)
 	show_panel=cfg.panel
 	selected=d.source
-	stage=Stage.new()
-	stage.social.enabled=not testing
-	# Hit-test each sprite at the same pose that will be drawn this frame.
-	stage.process_priority=-1
-	add_child(stage)
 	add_child(chimes)
-	stage.texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	stage.expressions = atlas.expressions
 	if not cfg.get("furniture_positions") is Dictionary:
 		cfg.furniture_positions = {}
-	stage.set_furniture_layout(cfg.furniture_positions)
-	stage.furniture_moved.connect(_save_layout)
-	stage.setup(atlas.pets,atlas.props,atlas.printer,ui_font)
+	stage=_make_stage()
 	model.printed.connect(_printed)
 	model.phase_changed.connect(_phase_changed)
-	stage.touched.connect(_touched)
-	stage.choose_source.connect(_use)
-	stage.story.connect(_story)
-	stage.encounter.connect(_encounter)
 	if not testing:
 		DirAccess.make_dir_recursive_absolute(profile_dir.path_join("album"))
 		_desktop()
@@ -110,6 +100,8 @@ func _ready():
 		toast(tx("更新未完成，已恢复原版。","Update failed. Previous version restored."),6.)
 	elif "--milkyfrog-updated" in OS.get_cmdline_user_args():
 		update_status="updated"
+	if not testing and profile=="user://" and not OS.has_feature("editor") and not has_meta("external_test"):
+		_check_release.call_deferred(true)
 	if testing and not has_meta("external_test"): _verify.call_deferred()
 
 func _single() -> bool:
@@ -136,14 +128,14 @@ func _remove(file:String):
 
 func _flag():
 	if testing: return
-	if cfg.fullscreen: _remove("noauto.flag")
+	if cfg.fullscreen and not playground: _remove("noauto.flag")
 	else: _touch_file("noauto.flag")
 
 func _window_layer():
 	if testing:return
 	# The tray can temporarily bring the controls forward. Folding them
 	# restores the player's desktop layer without changing the saved choice.
-	var behind:bool=cfg.behind and not tray_front
+	var behind:bool=cfg.behind and not tray_front and not playground and not release_open
 	if get_window().always_on_top==behind:get_window().always_on_top=not behind
 	if behind:_touch_file("desktop.flag")
 	else:_remove("desktop.flag")
@@ -205,6 +197,8 @@ func _messages():
 		_remove("desk.cmd")
 		if msg=="quit": _finish()
 		elif msg=="open":
+			if release_open:return
+			if playground:_leave_playground()
 			if cfg.behind:
 				tray_front=true
 				_window_layer()
@@ -259,17 +253,93 @@ static func _drag_anchor(area:Rect2i,pixels:Vector2i,logical:Vector2i,desk:int,s
 	if pos.y!=origin.y and span.y>0: anchor.y=clampf(float(offset.y)/span.y,0,1)
 	return anchor
 
+func _make_stage(masks:Dictionary={}) -> Stage:
+	var scene:=Stage.new()
+	scene.social.enabled=not testing
+	scene.process_priority=-1
+	add_child(scene)
+	scene.expressions=atlas.expressions
+	if not playground:
+		scene.set_furniture_layout(cfg.furniture_positions)
+		scene.furniture_moved.connect(_save_layout)
+		scene.choose_source.connect(_use)
+	scene.setup(atlas.pets,atlas.props,atlas.printer,ui_font,masks)
+	scene.touched.connect(_touched)
+	scene.story.connect(_story)
+	scene.encounter.connect(_encounter)
+	return scene
+
+func _enter_playground():
+	if playground or not d.playground_owned:return
+	_stop_replay()
+	drag_window=false
+	step_hold=""
+	note_time=0.
+	playground=true
+	show_panel=false
+	desktop_stage=stage
+	desktop_stage.hide()
+	desktop_stage.process_mode=Node.PROCESS_MODE_DISABLED
+	stage=_make_stage(desktop_stage._alpha_cache)
+	var win:=get_window()
+	_was_topmost=win.always_on_top
+	_flag()
+	_window_layer()
+	_update_pointer()
+	win.always_on_top=false
+	win.current_screen=cfg.screen
+	win.mode=Window.MODE_FULLSCREEN
+	_layout()
+	_sync_cast()
+	win.grab_focus()
+	_update_pointer()
+	Input.set_default_cursor_shape(Input.CURSOR_ARROW)
+
+func _leave_playground():
+	if not playground:return
+	stage.hide()
+	stage.process_mode=Node.PROCESS_MODE_DISABLED
+	stage.queue_free()
+	stage=desktop_stage
+	desktop_stage=null
+	stage.process_mode=Node.PROCESS_MODE_INHERIT
+	stage.show()
+	playground=false
+	show_panel=cfg.panel
+	note_time=0.
+	var win:=get_window()
+	win.mode=Window.MODE_WINDOWED
+	win.always_on_top=_was_topmost
+	_layout()
+	_sync_cast()
+	_flag()
+	_window_layer()
+	_update_pointer()
+
+func _screen_area(screen:int)->Rect2i:
+	if playground:return Rect2i(DisplayServer.screen_get_position(screen),DisplayServer.screen_get_size(screen))
+	return DisplayServer.screen_get_usable_rect(screen)
+
 func _layout():
 	cfg.screen=clampi(cfg.screen,0,maxi(0,DisplayServer.get_screen_count()-1))
-	work_area=DisplayServer.screen_get_usable_rect(cfg.screen)
+	work_area=_screen_area(cfg.screen)
 	if work_area.size.x<100 or work_area.size.y<100: work_area=Rect2i(0,0,1366,768)
-	var fit:=_layout_metrics(work_area.size,cfg.scale,cfg.space,show_panel)
+	var fit:=_layout_metrics(work_area.size,cfg.scale,ROAM if playground else cfg.space,show_panel)
 	actual_scale=fit.factor
 	folded_scale=fit.folded
 	desk_width=fit.desk
 	width=fit.logical.x
 	panel_x=width-864
 	var win:=get_window()
+	if playground:
+		win.content_scale_size=fit.logical
+		top=fit.logical.y-200
+		stage.position=Vector2.ZERO
+		_configure()
+		hits.clear()
+		hover=""
+		queue_redraw()
+		return
 	# Windows treats a borderless window matching the exact work area as
 	# maximized. Leave one physical pixel so it can shrink again on exit.
 	var client:Vector2i=fit.pixels
@@ -304,7 +374,7 @@ func _configure():
 	stage.silent = cfg.mute or d.phase in ["focus","extra"]
 	stage.partner_id=d.partner if d.mode==1 else -1
 	stage.drop_slot=next_parent
-	var roam:bool=cfg.space==ROAM
+	var roam:bool=playground or cfg.space==ROAM
 	stage.configure(desk_width,top+200 if roam else 200,d.lang,quiet,false,d.source,clampf(d.progress/model.duration(),0,1),roam)
 	var avatar:=avatar_rect()
 	stage.nursery_box=Rect2() if dock_hidden() else Rect2(avatar.position-stage.position,avatar.size)
@@ -431,7 +501,7 @@ func _sync_cast():
 	while cfg.cast.size()>model.MAX_ROAM_CAST: cfg.cast.pop_back()
 	if cfg.cast.is_empty(): cfg.cast.append(0)
 	_align_traits()
-	stage.sync_cast(cfg.cast.slice(0,cfg.limit), d.placed, cfg.cast_traits.slice(0,cfg.limit))
+	stage.sync_cast(cfg.cast.slice(0,cfg.limit), [] if playground else d.placed, cfg.cast_traits.slice(0,cfg.limit))
 
 func _save_layout():
 	if not testing and not shutting_down: model.save()
@@ -550,7 +620,7 @@ func _goto(i:int):
 		i=3
 		shop_tab=Shop.TOOLS
 	elif i==3 and page!=3:
-		shop_tab=Shop.PROPS if d.focus_owned and d.album_owned else Shop.TOOLS
+		shop_tab=Shop.PROPS if d.focus_owned and d.album_owned and d.playground_owned else Shop.TOOLS
 	if reset_pending:_reset_prompt(false)
 	selecting=-1
 	recipe_page=-1
@@ -696,6 +766,7 @@ func _load_photo():
 
 func _process(delta):
 	if shutting_down or not stage: return
+	if _release_pending:_present_release()
 	var now:=Time.get_ticks_msec()
 	var elapsed:=clampf((now-clock_ms)*0.001,0,28800)
 	clock_ms=now
@@ -727,7 +798,7 @@ func _process(delta):
 	if screen_refresh<=0. and not drag_window and stage._held==null and stage.drag_prop_index<0:
 		screen_refresh=2.
 		var screen:=clampi(cfg.screen,0,maxi(0,DisplayServer.get_screen_count()-1))
-		var area:=DisplayServer.screen_get_usable_rect(screen)
+		var area:=_screen_area(screen)
 		if area.has_area() and (screen!=cfg.screen or area!=work_area):
 			_layout()
 	var mouse:=DisplayServer.mouse_get_position()
@@ -748,6 +819,7 @@ func _process(delta):
 # MilkyDesk mirrors this flag across Windows processes. Leave the display
 # canvas intact, including transparent gaps around rotated and moving pets.
 func _wants_pointer(pos:Vector2)->bool:
+	if playground:return true
 	if drag_window or stage._held!=null or stage.drag_prop_index>=0 or not step_hold.is_empty():
 		return true
 	if show_panel and Rect2(panel_x+4,panel_y+3,856,507).has_point(pos):return true
@@ -775,6 +847,25 @@ func _hit(pos:Vector2)->String:
 
 func _input(e):
 	if shutting_down or not stage: return
+	if playground:
+		if (e is InputEventKey and e.pressed and not e.echo and e.keycode in [KEY_ESCAPE,KEY_F8]) or (e is InputEventMouseButton and e.pressed and e.button_index==MOUSE_BUTTON_RIGHT):
+			get_viewport().set_input_as_handled()
+			_leave_playground()
+		return
+	if release_open:
+		if e is InputEventKey and e.pressed and not e.echo:
+			match e.keycode:
+				KEY_ESCAPE:_release_action("release_later")
+				KEY_RIGHT,KEY_PAGEDOWN:_release_action("release_next")
+				KEY_LEFT,KEY_PAGEUP:_release_action("release_prev")
+		elif e is InputEventMouseButton and e.pressed:
+			match e.button_index:
+				MOUSE_BUTTON_LEFT:_release_action(_hit(e.position))
+				MOUSE_BUTTON_RIGHT:_release_action("release_later")
+				MOUSE_BUTTON_WHEEL_UP:_release_action("release_prev")
+				MOUSE_BUTTON_WHEEL_DOWN:_release_action("release_next")
+		get_viewport().set_input_as_handled()
+		return
 	if trait_target>=0 or reset_pending:
 		var cancel:="reset_cancel" if reset_pending else "swap_cancel"
 		if e is InputEventKey and e.pressed and not e.echo and e.keycode==KEY_ESCAPE:
@@ -886,6 +977,80 @@ func _step(id:String,shift:=false):
 		_sync_cast()
 	queue_redraw()
 
+func _check_release(automatic:bool):
+	if not updater._state.is_empty() or release_open:return
+	var result:="unsupported"
+	if not automatic:update_status=""
+	if not testing and profile=="user://" and not OS.has_feature("editor") and not has_meta("external_test"):
+		result=await updater.check_release(self)
+	if shutting_down or result=="busy":return
+	_release_checked(result,automatic)
+
+func _release_checked(result:String,automatic:bool):
+	if result=="available":
+		update_status=result
+		# Don't prompt in a loop when the installer just restored this version.
+		_release_pending=not automatic or "--milkyfrog-update-failed" not in OS.get_cmdline_user_args()
+		if _release_pending:_present_release()
+	elif not automatic:
+		_update_result(result)
+	elif update_status.is_empty() and result!="unsupported":
+		update_status=result
+	queue_redraw()
+
+func _present_release():
+	# Never interrupt a drag, a confirmation dialog, or full-screen play.
+	if playground or release_open or reset_pending or trait_target>=0 or drag_window or not step_hold.is_empty():return
+	if stage._held!=null or stage.drag_prop_index>=0 or taking_shot or updater.offer.is_empty():return
+	_release_pending=false
+	_stop_replay()
+	_prepare_release_notes()
+	release_open=true
+	show_panel=true
+	hits.clear()
+	stage.set_process_input(false)
+	_window_layer()
+	_layout()
+	_update_pointer()
+
+func _close_release():
+	if not release_open:return
+	release_open=false
+	show_panel=cfg.panel
+	stage.set_process_input(true)
+	hits.clear()
+	_window_layer()
+	_layout()
+	_update_pointer()
+
+func _release_action(id:String):
+	if not release_open:return
+	match id:
+		"release_later":_close_release()
+		"release_prev":release_page=maxi(0,release_page-1)
+		"release_next":release_page=mini(_release_pages()-1,release_page+1)
+		"release_install":
+			if update_status!="available" or not updater._state.is_empty():return
+			update_status=""
+			hits.erase("release_install")
+			queue_redraw()
+			var result:="unsupported"
+			if not testing and profile=="user://" and not OS.has_feature("editor") and not has_meta("external_test"):
+				if not model.save():result="save"
+				else:result=await updater.accept_release(self,tray_pid)
+			if shutting_down:return
+			if result=="restart":
+				_finish()
+				return
+			_close_release()
+			_update_result(result)
+	queue_redraw()
+
+func _update_result(result:String):
+	update_status=result
+	var message:=updater.message(result,d.lang=="en")
+	toast(_update_hint() if message.is_empty() else message,4.)
+
 func _reset_prompt(open:bool):
 	reset_pending=open
 	stage.set_process_input(not open)
@@ -928,7 +1093,10 @@ func _reset_save():
 		toast(tx("已重置。点播放键开始繁育。","Reset complete. Press Play to start breeding."),4.)
 
 func _activate(id:String,shift:=false):
-	if id.is_empty(): return
+	if id.is_empty() or playground: return
+	if release_open:
+		_release_action(id)
+		return
 	if trait_target>=0:
 		if id=="swap_cancel" or id.begins_with("swap_from"):
 			var target:=trait_target
@@ -953,20 +1121,10 @@ func _activate(id:String,shift:=false):
 		_goto(4)
 		return
 	if id=="update":
-		if not updater._state.is_empty():return
-		update_status=""
-		var result:="unsupported"
-		if not testing and profile=="user://" and not OS.has_feature("editor"):
-			if not model.save():result="save"
-			else:result=await updater.click(self,tray_pid)
-		if shutting_down:return
-		if result=="restart":
-			_finish()
-			return
-		if result=="busy":return
-		update_status=result
-		var message:=updater.message(result,d.lang=="en")
-		toast(_update_hint() if message.is_empty() else message,4.)
+		if update_status=="available" and not updater.offer.is_empty():
+			_release_pending=true
+			_present_release()
+		else:_check_release(false)
 		return
 	if id in ["startup","startup_update"]:
 		_startup_clicked(id=="startup_update")
@@ -1038,6 +1196,11 @@ func _activate(id:String,shift:=false):
 		_swap_trait(selected,int(id.right(1)))
 	elif id.begins_with("variant") or id.begins_with("recall"):
 		_change_cast(selected,id.begins_with("variant"),int(id.right(1)))
+	elif id=="tool_playground":
+		if not show_panel or page!=3 or shop_tab!=Shop.TOOLS:return
+		if d.playground_owned or model.unlock("playground"):
+			_enter_playground()
+		else:toast(tx("还差 %d 枚奶币","Need %d more coins")%(model.PLAYGROUND_COST-d.coins))
 	elif id in ["tool_focus","tool_album"]:
 		if not show_panel or page!=3 or shop_tab!=Shop.TOOLS: return
 		var focus:=id=="tool_focus"

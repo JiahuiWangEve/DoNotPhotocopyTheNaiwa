@@ -51,6 +51,7 @@ const MAX_FURNITURE := 8
 const FURNITURE_STEP := 20
 const FOCUS_COST := 25
 const ALBUM_COST := 40
+const PLAYGROUND_COST := 25
 const SAVE_VERSION := 6
 const SPACES := [0,1,3]
 const REGULAR_SECONDS := 60.0 * 60.0
@@ -120,8 +121,8 @@ func _new_save() -> Dictionary:
 		"version": SAVE_VERSION, "saved_at": 0.0, "lang": "zh", "coins": 35, "total": 0,
 		"counts": [], "seen": [], "touches": [], "recipes": [], "last_id": 0, "encounters": {},
 		"source": 0, "partner": 9, "mode": 1, "tried": {}, "progress": 0.0, "auto_print": true,
-		"other_progress": 0.0, "rush_count": 0, "focus_credit": 0.0, "banked_seconds": 0.0,
-		"focus_owned": false, "album_owned": false, "owned": [8], "placed": [8], "traits": {},
+		"other_progress": 0.0, "rush_count": 0, "quick_rush_count": 0, "focus_credit": 0.0, "banked_seconds": 0.0,
+		"focus_owned": false, "album_owned": false, "playground_owned": false, "owned": [8], "placed": [8], "traits": {},
 		"passive": 0.0, "focus_min": 25, "short_min": 5, "long_min": 15,
 		"auto_next": false, "overtime": false, "phase": "idle", "remaining": 0.0,
 		"paused": false, "rounds": 0, "days": {}, "ui": {}
@@ -256,10 +257,10 @@ func buy(i: int) -> bool:
 	return true
 
 func unlock(key: String) -> bool:
-	if key not in ["focus", "album"]:
+	if key not in ["focus", "album", "playground"]:
 		return false
 	var flag := key + "_owned"
-	var cost := FOCUS_COST if key == "focus" else ALBUM_COST
+	var cost:int={"focus":FOCUS_COST,"album":ALBUM_COST,"playground":PLAYGROUND_COST}[key]
 	if data[flag] or data.coins < cost:
 		return false
 	data.coins -= cost
@@ -288,18 +289,22 @@ func duration() -> float:
 	return REGULAR_SECONDS
 
 func rush_price() -> int:
-	if duration()<REGULAR_SECONDS:return 0
-	var amount:=clampf(REGULAR_SECONDS-data.progress,0.,RUSH_SECONDS)
+	var seconds:=duration()
+	var amount:=clampf(seconds-data.progress,0.,RUSH_SECONDS)
+	# Each queue keeps its own price while its progress is parked.
+	var purchases:int=data.quick_rush_count if seconds<REGULAR_SECONDS else data.rush_count
 	# Double each 30-second unit, including a prorated final purchase.
-	return ceili(amount/RUSH_SECONDS_PER_COIN) * (1 << int(data.rush_count))
+	return ceili(amount/RUSH_SECONDS_PER_COIN) * (1 << purchases)
 
 func rush() -> bool:
 	var cost:=rush_price()
 	if cost<=0 or data.coins<cost:return false
+	var seconds:=duration()
 	data.coins-=cost
-	data.rush_count+=1
+	if seconds<REGULAR_SECONDS:data.quick_rush_count+=1
+	else:data.rush_count+=1
 	# A purchase affects this job only, even if it is paused or almost done.
-	data.progress=minf(REGULAR_SECONDS,data.progress+RUSH_SECONDS)
+	data.progress=minf(seconds,data.progress+RUSH_SECONDS)
 	_settle_jobs(false,Time.get_unix_time_from_system())
 	return true
 
@@ -315,6 +320,7 @@ func _settle_jobs(offline:bool,when:float) -> void:
 		data.progress=maxf(0.,data.progress-seconds)
 		if seconds<REGULAR_SECONDS:
 			# The next result of this same recipe will be a repeat.
+			data.quick_rush_count=0
 			data.progress+=data.other_progress
 			data.other_progress=0.
 		else:
@@ -701,6 +707,8 @@ func _restore(saved: Dictionary) -> void:
 	data.progress = minf(data.progress, seconds)
 	var alternate:=REGULAR_SECONDS if seconds<REGULAR_SECONDS else _discovery_duration()
 	data.other_progress=minf(data.other_progress,alternate)
+	var quick_seconds:=minf(seconds,alternate)
+	data.quick_rush_count=mini(data.quick_rush_count,ceili(quick_seconds/RUSH_SECONDS)-1) if quick_seconds<REGULAR_SECONDS else 0
 	if seconds==REGULAR_SECONDS and alternate==REGULAR_SECONDS:data.other_progress=0.
 	data.focus_credit=fmod(data.focus_credit,FOCUS_INTERVAL) if data.focus_owned else 0.
 	if not data.focus_owned:data.banked_seconds=0.

@@ -1,7 +1,6 @@
 extends RefCounted
-## Nothing connects at startup. The settings button is the only network entry
-## point. A temporary copy of this build can replace the two locked Windows
-## binaries after the original game and its tray helper have exited.
+## Startup and manual checks only read the latest release metadata. Confirmation
+## downloads the exact package whose notes the player saw.
 
 const REPO := "JiahuiWangEve/DoNotPhotocopyTheNaiwa"
 const API := "https://api.github.com/repos/"+REPO+"/releases/latest"
@@ -18,6 +17,8 @@ var _transfer:=Transfer.new()
 var _state := ""
 var _request:HTTPRequest
 var _size := 0
+var offer:Dictionary={}
+var _checked:Dictionary={}
 
 func label_text(en:bool) -> String:
 	match _state:
@@ -51,6 +52,21 @@ static func _version(tag:String) -> int:
 		n=n*100000+int(part)
 	return n
 
+static func _notes(body:Variant) -> String:
+	if not body is String:return ""
+	# Draw only plain text. Keep link captions without fetching external content.
+	var text:String=body.left(8192).replace("\r\n","\n").replace("\r","\n").replace("\t"," ")
+	var links:=RegEx.create_from_string(r"!?\[([^\]\n]*)\]\([^\)\n]*\)")
+	text=links.sub(text,"$1",true).replace("**","").replace("`","")
+	var lines:=PackedStringArray()
+	for raw in text.split("\n"):
+		var line:=raw.strip_edges()
+		if line in ["","---","***","___"]:continue
+		if line.begins_with("#"):line=line.lstrip("#").strip_edges()
+		if line.left(2) in ["- ","* ","+ "]:line="• "+line.substr(2).strip_edges()
+		if not line.is_empty():lines.append(line)
+	return "\n".join(lines)
+
 static func _asset(info:Variant,current:String) -> Dictionary:
 	if not info is Dictionary or info.get("draft")!=false or info.get("prerelease")!=false:return {}
 	if not info.get("tag_name") is String or not info.get("assets") is Array:return {}
@@ -71,7 +87,7 @@ static func _asset(info:Variant,current:String) -> Dictionary:
 		if typeof(a.get("id")) not in [TYPE_INT,TYPE_FLOAT] or a.id<1 or a.id!=int(a.id):return {}
 		var binary:=ASSETS+str(int(a.id))
 		if a.get("url")!=binary:return {}
-		good={"tag":tag,"sha":sha,"url":binary,"public_url":url,"bytes":int(bytes)}
+		good={"tag":tag,"sha":sha,"url":binary,"public_url":url,"bytes":int(bytes),"notes":_notes(info.get("body"))}
 	return good
 
 func _fetch(owner_node:Node,url:String,out:String="") -> Array:
@@ -100,25 +116,46 @@ static func _redirect(headers:PackedStringArray) -> String:
 			return url
 	return ""
 
-func click(owner_node:Node,tray_pid:int) -> String:
-	if _state!="":return "busy"
+func _supported() -> bool:
 	var exe:=OS.get_executable_path()
-	if OS.get_name()!="Windows" or OS.has_feature("editor") or DisplayServer.get_name()=="headless" or exe.get_file()!=FILES[0]:return "unsupported"
+	if OS.get_name()!="Windows" or OS.has_feature("editor") or DisplayServer.get_name()=="headless" or exe.get_file()!=FILES[0]:return false
 	var args:=OS.get_cmdline_user_args()
-	if "--verify" in args or "--test-profile" in args:return "unsupported"
+	return "--verify" not in args and "--test-profile" not in args
+
+func check_release(owner_node:Node) -> String:
+	if _state!="":return "busy"
+	offer={}
+	_checked={}
+	if not _supported():return "unsupported"
 	_state="check"
 	owner_node.queue_redraw()
-	var result:String=await _run(owner_node,exe,tray_pid)
-	if result!="restart":_state=""
-	owner_node.queue_redraw()
-	return result
-
-func _run(owner_node:Node,exe:String,tray_pid:int) -> String:
 	var response:Array=await _fetch(owner_node,API)
+	_state=""
+	owner_node.queue_redraw()
 	if response.is_empty() or response[0]!=HTTPRequest.RESULT_SUCCESS or response[1]!=200:return "network"
 	var asset:=_asset(JSON.parse_string(response[3].get_string_from_utf8()),ProjectSettings.get_setting("application/config/version",""))
 	if asset.is_empty():return "invalid"
 	if asset.has("latest"):return "latest"
+	_checked=asset
+	offer=asset.duplicate()
+	return "available"
+
+func accept_release(owner_node:Node,tray_pid:int) -> String:
+	if _state!="":return "busy"
+	if not _supported():return "unsupported"
+	if _checked.is_empty() or offer!=_checked:return "invalid"
+	var asset:=_checked
+	_checked={}
+	offer={}
+	_state="get"
+	_size=asset.bytes
+	owner_node.queue_redraw()
+	var result:=await _run(owner_node,OS.get_executable_path(),tray_pid,asset)
+	if result!="restart":_state=""
+	owner_node.queue_redraw()
+	return result
+
+func _run(owner_node:Node,exe:String,tray_pid:int,asset:Dictionary) -> String:
 	var root:=exe.get_base_dir()
 	var dir:=DirAccess.open(root)
 	if not dir or dir.is_link(STAGE) or dir.make_dir(STAGE)!=OK:return "disk"
@@ -126,8 +163,6 @@ func _run(owner_node:Node,exe:String,tray_pid:int) -> String:
 	if not _mark(stage,"owner","Milkyfrog 1"):
 		DirAccess.remove_absolute(stage)
 		return "disk"
-	_size=asset.bytes
-	_state="get"
 	var result:String=await _download(owner_node,exe,tray_pid,stage,asset)
 	if result!="restart":_clean(stage)
 	return result

@@ -52,7 +52,9 @@ func filled_slots() -> void:
 			for i in range(x-27,x+28,3):
 				var c:=frame.get_pixel(int((game.panel_x+i)*frame.get_width()/float(game.width)),int((game.panel_y+j)*frame.get_height()/float(root.content_scale_size.y)))
 				if c.b<0.635:pixels+=1
-		check(pixels>60,"visible preview at "+str(x))
+		if x==740 and game.d.counts[game.model.preview()]==0:
+			check(pixels>12 and pixels<100,"unrevealed preview shows a small question mark")
+		else:check(pixels>60,"visible preview at "+str(x))
 
 func _run():
 	game=load("res://main.tscn").instantiate()
@@ -97,8 +99,10 @@ func _run():
 	await click("parent0")
 	await click("choose9")
 	check(game.model.preview()==2,"rooster x rooster")
-	check(game.model.copy_seconds_left()==60. and not game.hits.has("rush"),"one minute to discover the first egg")
-	game.model.tick(game.model.copy_seconds_left())
+	check(game.model.copy_seconds_left()==60. and game.hits.has("rush") and game.model.rush_price()==2,"first egg can be rushed")
+	var starting_balance:int=game.d.coins
+	await click("rush")
+	check(game.d.coins==starting_balance-2+game.model.FRESH_COINS,"quick discovery charged once")
 	check(game.d.total==1 and game.d.counts[2]==1,"egg")
 	await click("turn00")
 	await click("parent1")

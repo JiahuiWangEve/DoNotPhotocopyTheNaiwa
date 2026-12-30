@@ -6,6 +6,23 @@ const Updater=preload("res://scripts/updater.gd")
 var failures:=0
 var checks:=0
 
+class OfflineRelease extends Updater:
+	var response:Array=[]
+	var checks_made:=0
+	var downloads:Array=[]
+
+	func _supported() -> bool:
+		return true
+
+	func _fetch(_node:Node,url:String,out:String="") -> Array:
+		if url!=API or not out.is_empty():return []
+		checks_made+=1
+		return response
+
+	func _run(_node:Node,_exe:String,_tray_pid:int,asset:Dictionary) -> String:
+		downloads.append(asset)
+		return "network"
+
 func _init():
 	_run.call_deferred()
 
@@ -24,6 +41,12 @@ func _metadata():
 	var info:={"tag_name":tag,"draft":false,"prerelease":false,"assets":[asset]}
 	check(Updater._asset(JSON.parse_string(JSON.stringify(info)),"1.9.9").get("sha")==sha,"numeric version and GitHub payload")
 	check(Updater._asset(info,"1.9.9").get("public_url")==url,"mirror receives the exact public download URL")
+	for body in [null,10,"","   \n"]:
+		info.body=body
+		check(Updater._asset(info,"1.9.9").get("notes")=="","allow empty release notes")
+	info.body="## 更新内容\r\n\r\n- **游乐场**\r\n* 试试 `Esc` 返回\n---\n[详情](https://example.invalid/)"
+	check(Updater._asset(info,"1.9.9").notes=="更新内容\n• 游乐场\n• 试试 Esc 返回\n详情","release notes as plain text")
+	check(Updater._notes("x".repeat(10000)).length()<=8192,"bound release note size")
 	for version in ["1.10.0","v1.11.2","2.0.0"]:
 		check(Updater._asset(info,version).get("latest",false),"skip duplicate or older "+version)
 	for key in ["draft","prerelease"]:
@@ -45,6 +68,45 @@ func _metadata():
 		check(Updater._redirect(PackedStringArray(["Location: "+bad])).is_empty(),"wrong redirect "+bad)
 	var cdn:="https://release-assets.githubusercontent.com/token"
 	check(Updater._redirect(PackedStringArray(["LoCaTiOn: "+cdn]))==cdn,"trusted redirect")
+
+func _confirmation():
+	var view:=Node2D.new()
+	root.add_child(view)
+	var updater:=OfflineRelease.new()
+	var tag:="v99999.0.0"
+	var url:="https://github.com/"+Updater.REPO+"/releases/download/"+tag+"/"+Updater.PACKAGE
+	var asset:={"name":Updater.PACKAGE,"browser_download_url":url,"id":17,"url":Updater.ASSETS+"17","size":456,"digest":"sha256:"+"f".repeat(64),"state":"uploaded"}
+	var info:={"tag_name":tag,"draft":false,"prerelease":false,"assets":[asset],"body":"## 这次更新"}
+	var response:=[HTTPRequest.RESULT_SUCCESS,200,[],JSON.stringify(info).to_utf8_buffer()]
+	updater.response=response
+	check(await updater.accept_release(view,0)=="invalid","refuse confirmation without a check")
+	updater._state="check"
+	check(await updater.check_release(view)=="busy" and await updater.accept_release(view,0)=="busy","no overlapping check or acceptance")
+	updater._state=""
+	check(await updater.check_release(view)=="available" and updater._state=="","available check ends before consent")
+	check(updater.offer.get("tag")==tag and updater.offer.get("bytes")==456 and updater.offer.get("notes")=="这次更新","show checked version, size and notes")
+	check(updater.downloads.is_empty() and updater.checks_made==1,"check performs no download")
+	updater.response=[]
+	check(await updater.check_release(view)=="network" and updater.offer.is_empty(),"clear stale offer after a failed recheck")
+	check(await updater.accept_release(view,0)=="invalid","no stale confirmation")
+	updater.response=response
+	check(await updater.check_release(view)=="available","recheck after a failure")
+	updater.offer.url="https://example.invalid/"
+	check(await updater.accept_release(view,0)=="invalid" and updater.downloads.is_empty(),"reject changed metadata")
+	check(await updater.check_release(view)=="available","refresh for explicit confirmation")
+	check(await updater.accept_release(view,0)=="network" and updater._state=="","return download status")
+	check(updater.checks_made==4 and updater.downloads.size()==1 and updater.downloads[0].url==asset.url,"download only the package shown")
+	check(await updater.accept_release(view,0)=="invalid","single-use confirmation")
+	info.tag_name="v0.0.0"
+	updater.response=[HTTPRequest.RESULT_SUCCESS,200,[],JSON.stringify(info).to_utf8_buffer()]
+	check(await updater.check_release(view)=="latest" and updater.offer.is_empty(),"no offer on current version")
+	info.draft=true
+	updater.response=[HTTPRequest.RESULT_SUCCESS,200,[],JSON.stringify(info).to_utf8_buffer()]
+	check(await updater.check_release(view)=="invalid" and updater.offer.is_empty(),"no offer for invalid release")
+	if OS.has_feature("editor"):
+		var guarded:=Updater.new()
+		check(await guarded.check_release(view)=="unsupported" and await guarded.accept_release(view,0)=="unsupported","editor never checks or installs")
+	view.queue_free()
 
 func _ranges(folder:String):
 	var path:=folder.path_join(Updater.PACKAGE)
@@ -137,6 +199,7 @@ func _export_probe(base:String,folder:String):
 
 func _run():
 	_metadata()
+	await _confirmation()
 	var temp:=OS.get_environment("MILKYFROG_VERIFY").replace("\\","/")
 	if temp.is_empty():temp=ProjectSettings.globalize_path("res://tests")
 	var base:=temp.path_join("更新 测试 %d-%d"%[OS.get_process_id(),Time.get_ticks_usec()])

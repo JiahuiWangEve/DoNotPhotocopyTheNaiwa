@@ -66,6 +66,7 @@ func _init() -> void:
 	_test_collection_paths()
 	_test_deepmilk()
 	_test_rush()
+	_test_quick_rush()
 	_test_focus_credit()
 	_test_unlock()
 	_test_encounters()
@@ -160,7 +161,7 @@ func _test_pacing() -> void:
 		if slot>0:check(m.next_pair(),"new discovery selected")
 		var id:=m.preview()
 		check(d.counts[id]==0 and m.duration()==expected[slot],"expected duration at discovery %d"%slot)
-		check(m.rush_price()==(30 if slot>=6 else 0),"rush is only available on full jobs")
+		check(m.rush_price()==[2,2,2,20,30,30,30,30,30,30,30,30][slot],"rush price at discovery %d"%slot)
 		m.tick(expected[slot])
 		elapsed+=expected[slot]
 		check(d.counts[id]==1 and m.duration()==3600.,"same pair becomes regular")
@@ -184,7 +185,7 @@ func _test_pacing() -> void:
 
 func _test_collection_paths() -> void:
 	# A minute per step. Swap to another undiscovered recipe as soon as its
-	# predecessor completes. Only the last six new members can be rushed.
+	# predecessor completes. This path buys one rush per hour-long discovery.
 	for variant in 4:
 		var use_focus:bool=variant>=2
 		var use_rush:bool=variant%2==1
@@ -199,7 +200,7 @@ func _test_collection_paths() -> void:
 		var collected:=m.BREEDABLE.size()-m.STARTERS.size()
 		while d.total<collected and minutes<500:
 			var previous:int=d.total
-			if use_rush and d.rush_count==0 and m.rush_price()>0:
+			if use_rush and m.duration()==m.REGULAR_SECONDS and d.rush_count==0 and m.rush_price()>0:
 				check(m.rush(),"can afford one rush on a long discovery")
 				charges+=1
 			m.tick(60.)
@@ -291,10 +292,39 @@ func _test_deepmilk() -> void:
 	for suffix in ["",".bak",".new"]:
 		if FileAccess.file_exists(path+suffix):DirAccess.remove_absolute(path+suffix)
 
+func _test_quick_rush() -> void:
+	var m:=Model.new()
+	var d:=m.data
+	d.auto_print=false
+	for price in [2,2,2,20]:
+		var before:int=d.coins
+		var result:=m.preview()
+		check(m.rush_price()==price and m.rush(),"finish quick discovery at its listed price")
+		check(d.counts[result]==1 and d.progress==0. and d.quick_rush_count==0 and not d.auto_print,"no excess rush or automatic restart")
+		check(d.coins==before-price+m.FRESH_COINS and m.next_pair(),"pay once and move to next recipe")
+	check(m.duration()==1200. and m.rush() and m.rush_price()==20,"five minutes remaining at double rate")
+	var a:int=d.source
+	var b:int=d.partner
+	check(m.set_job(0,9,0) and m.rush_price()==30 and m.rush(),"start an independent regular job")
+	var restored:=Model.new()
+	restored._restore(JSON.parse_string(JSON.stringify(d)))
+	m=restored
+	d=m.data
+	check(d.progress==900. and m.rush_price()==60,"regular price survives reload")
+	check(m.set_pair(a,b) and d.progress==900. and m.rush_price()==20,"quick price survives reload")
+	check(m.rush() and d.progress==900. and m.rush_price()==60,"finish only the discovery and retain regular price")
+	check(m.next_pair() and m.duration()==1800. and m.rush_price()==30,"new discovery resets its own price")
+	d.coins=30
+	check(m.rush() and m.rush_price()==60 and not m.rush() and d.progress==900.,"second quick rush doubles without overdraft")
+	d.auto_print=true
+	m.tick(900.)
+	check(d.quick_rush_count==0 and d.progress==900. and m.rush_price()==60,"free completion also preserves regular queue")
+
 func _test_rush() -> void:
 	var m:=Model.new()
 	var d:=m.data
-	check(not m.rush() and d.coins==35 and d.rush_count==0,"short job cannot be rushed")
+	d.coins=1
+	check(m.rush_price()==2 and not m.rush() and d.coins==1 and d.quick_rush_count==0,"quick job needs sufficient coins")
 	m.set_job(0,9,0)
 	d.coins=29
 	check(m.rush_price()==30 and not m.rush() and d.coins==29 and d.progress==0.,"no partial purchase")
@@ -307,7 +337,7 @@ func _test_rush() -> void:
 	d.coins=420
 	check(m.rush() and d.progress==1800. and d.coins==360 and m.rush_price()==120,"second rush doubles again")
 	m.set_pair(9,9)
-	check(m.rush_price()==0 and not m.rush() and d.rush_count==2,"quick job preserves parked count")
+	check(m.rush_price()==2 and d.rush_count==2,"quick job preserves parked count")
 	m.tick(20.)
 	d.auto_print=false
 	var path:=ProjectSettings.globalize_path("res://tests/rush-%d-%d.tmp"%[OS.get_process_id(),Time.get_ticks_usec()])
