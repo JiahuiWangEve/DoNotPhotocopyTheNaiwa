@@ -3,7 +3,6 @@ extends Node2D
 const Icons = preload("res://scripts/icons.gd")
 const ENCOUNTER_TITLES = preload("res://scripts/social.gd").TITLES
 const ReplaySetup = preload("res://scripts/replay_setup.gd")
-const ALBUM_FRAME := Rect2(221,91,596,164)
 const INK := Color("43371f")
 const SOFT := Color("716348")
 const LINE := Color("cdb791")
@@ -36,7 +35,7 @@ var release_page:=0
 var release_lines:=PackedStringArray()
 var release_info:Dictionary={}
 const RELEASE_ROWS:=8
-enum Finish {SHELL=1, KEY, GLASS, BED, SHADOW, LAMP}
+enum Finish {SHELL=1, KEY, GLASS, BED, SHADOW, LAMP, RING, HOT_RING}
 var digits:=SystemFont.new()
 var brand:=SystemFont.new()
 var model = preload("res://scripts/model.gd").new()
@@ -89,6 +88,7 @@ var prop_pick:=-1
 var show_legacy:=false
 var desk_ready := false
 var week: Array = []
+var history:=preload("res://scripts/focus_history.gd").new()
 var hovered := Vector2.ZERO
 var _styles := {}
 
@@ -210,14 +210,13 @@ func btn(id:String,r:Rect2,s:String,fill:=WHITE,fg:=INK,icon:="",sz:=15):
 		ico(icon,mid.x,mid.y,17,fg)
 	else:
 		var coin:=icon=="coin"
-		if coin: _coin(r.position.x+17,mid.y,7.)
-		var gap:=20 if coin else 0
+		if coin: _coin(r.position.x+17,mid.y,10.)
+		var gap:=28 if coin else 0
 		label(s,r.position.x+gap+3,mid.y,sz,fg,r.size.x-gap-6,true,true)
 	action(id,r)
 
 func _coin(x:float,y:float,r:float):
-	surface(Rect2(x-r,y-r,2*r,2*r),Color("ffc454"),Finish.KEY,r)
-	label("¥",x-r,y,maxi(10,int(r*1.37)),Color("79501e"),r*2,true,true)
+	ico("coin",x,y,2.*r)
 
 func tickbox(id:String,x:float,y:float,state:bool,s:String,w:float):
 	var r:=Rect2(x,y-15,w,30)
@@ -262,7 +261,7 @@ func _metrics():
 	else:
 		body_origin=r.position
 	if album_replay:
-		var frame:=Wide.replay_frame(body_area) if wide_page else ALBUM_FRAME
+		var frame:=Wide.replay_frame(body_area)
 		album_replay.resize_frame(frame.size)
 		album_replay.position=body_origin+frame.position*body_zoom
 		album_replay.scale=Vector2.ONE*body_zoom
@@ -340,7 +339,7 @@ func _draw():
 				1:_focus()
 				2:_family()
 				3:_shop()
-				4:_album()
+				4:Wide.album(self,body_area)
 				6:_options()
 		_corner_mark(windows.panel,true)
 	if _modal() and show_panel:
@@ -435,13 +434,9 @@ func _dock_avatar():
 	var drop_preview:bool=hot and stage._dragging and stage._held!=null
 	var progress:=clampf(d.progress/model.duration(),0.,1.)
 	surface(face,LCD if hot else Color("f9efdc"),Finish.BED,32)
-	draw_arc(p,27.,0.,TAU,96,Color("778161") if hot else Color("d0c4a3"),4.5,true)
-	if progress>0.:
-		var end:float=TAU*progress-PI*.5
-		var tint:=SUN if hot or not d.auto_print else GREEN
-		draw_arc(p,27.,-PI*.5,end,96,tint,4.5,true)
-		for angle in [-PI*.5,end]:
-			draw_circle(p+Vector2.from_angle(angle)*27.,2.25,tint,true,-1.,true)
+	# The ring shader takes progress in thousandths in the corner-radius slot.
+	var tint:=SUN if hot or not d.auto_print else GREEN
+	surface(face,tint,Finish.HOT_RING if hot else Finish.RING,roundf(progress*1000.))
 	if hot and not drop_preview:
 		display("%d%%"%floori(progress*100.),Rect2(p.x-19,p.y-16,38,16),14,SUN)
 		display(fmt(model.copy_seconds_left()),Rect2(p.x-20,p.y,40,16),14)
@@ -507,9 +502,8 @@ func _frame():
 	surface(Rect2(10-overlap,8-overlap,w-20+overlap*2,h-18+overlap*2),Color("f4e7cd"),Finish.SHELL,29 if not windows.maximized else 10)
 	for i in 2:
 		draw_line(Vector2(182+i,34),Vector2(182+i,h-35),Color(.41,.30,.15,.23) if i==0 else Color(1,.99,.90,.93),1.)
-	art(atlas.icon,Rect2(29,31,42,42))
-	draw_string(brand,Vector2(73,51),"Milkyfrog",HORIZONTAL_ALIGNMENT_LEFT,102,19,INK)
-	label(tx("请勿复印奶蛙","COPY DEPT."),74,65,11,SOFT,99)
+	draw_string(brand,Vector2(42,53),"Milkyfrog",HORIZONTAL_ALIGNMENT_LEFT,126,22,INK)
+	label(tx("请勿复印奶蛙","COPY DEPT."),43,69,12,SOFT,109,true)
 	var scene:=tx("全桌面放养","Free roam") if cfg.space==3 else (tx("横向散步","Walkway") if cfg.space==0 else tx("桌角模式","Corner"))
 	btn("scenes",Rect2(28,91,137,36)," "+scene+"   ›",MINT,GREEN)
 	var y:=141.
@@ -534,7 +528,7 @@ func _frame():
 	action("title",Rect2(19,12,w-337,61))
 	var x:=w-321.
 	action("money",Rect2(x,25,90,40))
-	_coin(x+14,45,11)
+	_coin(x+14,45,13.)
 	label(str(d.coins),x+31,45,16,GREEN if hover=="money" else INK,59,false,true)
 	for i in 3:
 		var id:String=["mail_open","sound","maximize"][i]
@@ -551,26 +545,32 @@ func _frame():
 			draw_rect(Rect2(c-Vector2(8,4) if windows.maximized else c-Vector2(7,6),Vector2(12,11) if windows.maximized else Vector2(14,12)),INK,false,1.7,true)
 	btn("collapse",Rect2(w-94,29,63,32),tx("收起","Fold"),PAPER,INK)
 
-func _copy_preview(id:int, center:float,limit:=112.):
+func _preview_size(id:int)->Vector2:
+	# All slots in a row use the same bounds, including the result.
+	var limit:=112. if d.mode==0 else 88.
+	var size:Vector2=atlas.pets[id].get_size()
+	var height:float={0:120.,1:83.,6:51.,16:34.}.get(id,116.)
+	return size*minf(limit/size.x,height/size.y)
+
+func _copy_preview(id:int, center:float):
 	if id<0 or d.counts[id]<=0:
 		_unknown_pet(center,156,58)
 		return
-	var height:float = {0:120.,1:83.,6:51.,16:34.}.get(id,116.)
-	var ratio:float=float(atlas.pets[id].get_width())/atlas.pets[id].get_height()
-	var w:=minf(height*ratio,limit)
-	height=w/ratio
-	shadow(center,213,minf(w*.85,limit*.75))
-	art(atlas.pets[id],Rect2(center-w*.5,214-height,w,height))
+	var size:=_preview_size(id)
+	shadow(center,213,size.x*.78)
+	art(atlas.pets[id],Rect2(Vector2(center-size.x*.5,214-size.y),size))
 
 func _parent(slot:int,center:int):
 	var id:int=d.source if slot==0 else d.partner
 	var key:="parent%d"%slot
-	var hit:=Rect2(center-54,86,108,156)
+	var offset:=74 if d.mode==0 else 55
+	var reach:=offset-14
+	var hit:=Rect2(center-reach,86,reach*2,156)
 	if hover==key:well(hit,Color("f3e6c9"),15)
-	_copy_preview(id,center,88.)
+	_copy_preview(id,center)
 	for i in 2:
 		var k:="turn%d%d"%[slot,i]
-		var x:=center+(-55 if i==0 else 55)
+		var x:=center+(-offset if i==0 else offset)
 		keycap(Rect2(x-11,146,22,25),WHITE,hover==k,11)
 		ico("left" if i==0 else "right",x,158,12)
 		action(k,Rect2(x-14,141,28,35))
@@ -709,6 +709,9 @@ func _recipes():
 	btn("back",Rect2(687,426,139,39),tx("返回","Back"))
 
 func _focus():
+	if history.opened:
+		history.draw(self)
+		return
 	var idle:bool = d.phase=="idle"
 	shadow(265,197,58,14)
 	var tomato:=Rect2(205,91,117,117)
@@ -742,8 +745,8 @@ func _focus():
 	label(tx("时长下轮生效","Times apply next round"),680,342,13,SOFT,149,true)
 	well(Rect2(205,372,624,104),MILK,14)
 	label(tx("今日专注","Today"),225,393,14,SOFT,111)
-	label(tx("%d 分钟","%d min")%week[6],224,423,23,GREEN,130,false,true)
-	label(tx("累计完成 %d 轮","%d sessions finished")%d.rounds,225,454,13,SOFT,137)
+	label(tx("%d 分钟","%d min")%week[6],224,416,21,GREEN,137,false,true)
+	btn("history_open",Rect2(222,435,118,29),tx("全部记录","All records"),MINT,GREEN,"",14)
 	var until_reward:=fmt(model.FOCUS_INTERVAL-d.focus_credit)
 	label(tx("下次奖励  %s","Next reward  %s")%until_reward,324,46,13,SOFT,208,true)
 	for i in 7:
@@ -980,8 +983,10 @@ func _furniture_shop():
 		if i in d.owned:
 			label(status,x+3,y+81,12,GREEN if i in d.placed else SOFT,110,true)
 		else:
-			_coin(x+44,y+81,6.5)
-			label(str(model.price(i)),x+55,y+81,12,SOFT,40,false,true)
+			var price:=str(model.price(i))
+			var start:=roundf(x+58.-(24.+bold.get_string_size(price,HORIZONTAL_ALIGNMENT_LEFT,-1,12).x)*.5)
+			_coin(start+10,y+82,10.)
+			label(price,start+24,y+82,12,SOFT,40,false,true)
 		action(id,r)
 	var item:=prop_selected
 	var placed:int=d.placed.count(item)
@@ -1072,7 +1077,7 @@ func _trait_shop():
 func _tools():
 	var tools:=[
 		["focus",model.FOCUS_COST,tx("番茄钟","Focus timer"),
-			tx("自定义专注和休息时长，查看近七天记录。","Set work and break times. See your week."),
+			tx("自定义专注和休息时长，按日期查看记录。","Set focus and break times. Browse focus history."),
 			tx("每专注 5 分钟，得 2 奶币，繁育快 1 分钟。","Every 5 min earns 2 coins and 1 min off breeding.")],
 		["album",model.ALBUM_COST,tx("纪念册","Photo album"),
 			tx("自动抓拍特殊互动和小剧场，保留最近 60 张。","Save your last 60 encounters and skits."),
@@ -1117,49 +1122,6 @@ func _can_replay_encounter()->bool:
 	if album_index<0 or album_index>=cfg.album.size():return false
 	var item:Dictionary=cfg.album[album_index]
 	return item.get("actors") is Array and ReplaySetup.supported(str(item.get("encounter","")),item.actors)
-
-func _album():
-	btn("shoot",Rect2(391,27,136,35),tx("桌面快照","Snapshot"),SUN,INK,"camera")
-	well(Rect2(205,78,625,231),Color("ebdcc2"),14)
-	var n:int = cfg.album.size()
-	var story_id:=_album_story()
-	if n:
-		if album_replay==null:art(album_texture,ALBUM_FRAME)
-		var e:Dictionary = cfg.album[album_index]
-		var t:String=e.title
-		var kind:String=e.get("encounter","")
-		if kind in ENCOUNTER_TITLES:t=local(ENCOUNTER_TITLES[kind])
-		elif story_id>=0:t=local(stage.ACTS[story_id])
-		if kind=="fetch":
-			match e.get("ending",""):
-				"reverse":t+=tx(" · 被捡的竟是我"," · Who fetched whom?")
-				"crash":t+=tx(" · 一起摔了"," · Crash landing")
-		label(t,219,264,16,INK,596,true,true)
-		label(e.date,219,287,13,SOFT,596,true)
-	else:
-		art(atlas.pets[0],Rect2(421,98,196,121))
-		label(tx("等一场特别的相遇","Waiting for a special encounter"),211,249,18,INK,614,true,true)
-		label(tx("遇见新互动时，会自动拍下第一张照片。","New encounters are photographed automatically."),211,277,14,SOFT,614,true)
-	btn("prev",Rect2(205,324,48,37),"",WHITE,INK,"left")
-	label("%d / %d"%[album_index+1 if n else 0,n],257,342,15,INK,90,true,true)
-	btn("next",Rect2(350,324,48,37),"",WHITE,INK,"right")
-	var can_replay:=story_id>=0 or _can_replay_encounter()
-	var extra:=0 if can_replay else 65
-	btn("copy",Rect2(413,324,150+extra,37),tx("复制图片","Copy PNG"),MINT,INK,"copy")
-	btn("folder",Rect2(576+extra,324,127+extra,37),tx("相册目录","Folder"),WHITE,INK,"folder")
-	if can_replay:
-		if album_replay:btn("replay",Rect2(713,324,121,37),tx("停止","Stop"),SUN,INK,"pause")
-		else:btn("replay",Rect2(713,324,121,37),tx("重演","Replay"),WHITE,INK,"refresh")
-	rule(207,381,619)
-	var encountered:=false
-	for key in d.encounters:
-		if key in ENCOUNTER_TITLES:
-			encountered=true
-			break
-	if not encountered:
-		label(tx("把一个角色拖到另一个角色身上再松手，试试哪对搭档能触发特殊互动。","Drag one pet onto another and let go to try a special encounter."),205,422,14,GREEN,625,true)
-	else:
-		label(tx("自动留存首次互动和小剧场首演，保留最近 60 张。","Keep 60 photos, including first encounters and premieres."),205,422,14,SOFT,625,true)
 
 func _prepare_release_notes():
 	release_page=0

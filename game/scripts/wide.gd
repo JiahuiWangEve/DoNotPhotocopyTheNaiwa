@@ -163,6 +163,16 @@ static func _photo_title(h,e:Dictionary,story:int) -> String:
 			"crash":t+=h.tx(" · 一起摔了"," · Crash landing")
 	return t
 
+static func _album_top(h)->int:
+	if h.cfg.album.is_empty():return 57
+	for key in h.d.encounters:
+		if key in h.ENCOUNTER_TITLES:return 57
+	return 82
+
+# Use the same geometry for navigation and drawing, including the first-photo hint.
+static func album_rows(h)->int:
+	return maxi(1,floori((h.body_area.size.y-_album_top(h)-55)/56.))
+
 static func album(h,area:Rect2) -> void:
 	var n:int=h.cfg.album.size()
 	var frame:=replay_frame(area)
@@ -192,16 +202,13 @@ static func album(h,area:Rect2) -> void:
 	var span:=area.end.x-list_x
 	var y:=area.position.y
 	h.well(Rect2(list_x,y,span,area.size.y),Color("efe1c4"),15)
-	h.label(h.tx("最近照片","Recent photos"),list_x+17,y+27,16,h.INK,span-34,false,true)
-	var hint:=n>0
-	for key in h.d.encounters:
-		if key in h.ENCOUNTER_TITLES:
-			hint=false
-			break
-	if hint:h.label(h.tx("试试把一只拖到另一只身上","Try dragging one pet onto another"),list_x+17,y+52,13,h.GREEN,span-34)
-	var top:=82 if hint else 57
+	h.label(h.tx("最近照片","Recent photos"),list_x+17,y+27,16,h.INK,span-84,false,true)
+	if n:h.label(str(n),area.end.x-61,y+27,14,h.SOFT,46,true,true)
+	var top:=_album_top(h)
+	if top==82:h.label(h.tx("试试把一只拖到另一只身上","Try dragging one pet onto another"),list_x+17,y+52,13,h.GREEN,span-34)
 	h.rule(list_x+14,y+top-8,span-28)
-	var rows:=maxi(1,floori((area.size.y-top-55)/56.))
+	var rows:=album_rows(h)
+	var pages:=ceili(float(n)/rows)
 	var first:=floori(float(selected)/rows)*rows
 	var stride:=(area.size.y-top-55)/rows
 	for i in range(first,mini(n,first+rows)):
@@ -217,6 +224,7 @@ static func album(h,area:Rect2) -> void:
 		h.label(item.date,list_x+46,cy+11,12,h.SOFT,span-65)
 		h.action(id,row)
 	if not n:h.label(h.tx("首次互动会自动留影","First encounters save here"),list_x+10,y+97,14,h.SOFT,span-20,true)
-	h.btn("prev",Rect2(list_x+14,foot-4,39,34),"",h.WHITE,h.INK,"left")
-	h.label("%d / %d"%[selected+1 if n else 0,n],list_x+54,foot+13,15,h.INK,span-108,true,true)
-	h.btn("next",Rect2(area.end.x-53,foot-4,39,34),"",h.WHITE,h.INK,"right")
+	if pages>1:
+		h.btn("prev",Rect2(list_x+14,foot-4,39,34),"",h.WHITE,h.INK,"left")
+		h.btn("next",Rect2(area.end.x-53,foot-4,39,34),"",h.WHITE,h.INK,"right")
+	if n:h.label(h.tx("%d / %d 页","%d / %d")%[floori(float(first)/rows)+1,pages],list_x+54,foot+13,15,h.INK,span-108,true,true)

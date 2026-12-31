@@ -128,7 +128,7 @@ func _new_save() -> Dictionary:
 		"focus_owned": false, "album_owned": false, "playground_owned": false, "owned": [8], "placed": [8], "traits": {},
 		"passive": 0.0, "focus_min": 25, "short_min": 5, "long_min": 15,
 		"auto_next": false, "overtime": false, "phase": "idle", "remaining": 0.0,
-		"paused": false, "rounds": 0, "days": {}, "ui": {}
+		"paused": false, "rounds": 0, "days": {}, "focus_sessions": {}, "focus_day": "", "ui": {}
 	}
 	for i in FROGS.size():
 		d.counts.append(1 if i in STARTERS else 0)
@@ -393,6 +393,14 @@ func _focus_log(start: float, elapsed: float) -> void:
 		var portion := minf(elapsed, 86400.0 - fposmod(start + _tz_seconds, 86400.0))
 		var date := _day(start)
 		data.days[date] = float(data.days.get(date, 0.0)) + portion
+		# One row per session per local day. Pause/resume and overtime keep
+		# the row open, but only time credited above is accumulated.
+		if data.focus_day != date:
+			data.focus_day = date
+			if not data.focus_sessions.has(date):data.focus_sessions[date] = []
+			data.focus_sessions[date].append([floori(fposmod(start + _tz_seconds, 86400.0)), 0.0])
+		var row:Array = data.focus_sessions[date].back()
+		row[1] += portion
 		elapsed -= portion
 		start += portion
 
@@ -406,6 +414,7 @@ func week() -> Array:
 
 func _phase(phase: String, minutes: int) -> void:
 	if not data.focus_owned and phase != "idle": return
+	if phase != "extra":data.focus_day = ""
 	data.phase = phase
 	data.paused = false
 	data.remaining = float(minutes) * 60.0
@@ -751,9 +760,36 @@ func _restore(saved: Dictionary) -> void:
 	data.focus_credit=fmod(data.focus_credit,FOCUS_INTERVAL) if data.focus_owned else 0.
 	if not data.focus_owned:data.banked_seconds=0.
 	data.passive = fmod(data.passive, 60.0)
+	_restore_focus_history()
+
+func _restore_focus_history() -> void:
 	for date in data.days.keys():
-		if typeof(data.days[date]) not in [TYPE_INT, TYPE_FLOAT]:
+		var seconds:Variant = data.days[date]
+		if typeof(seconds) not in [TYPE_INT, TYPE_FLOAT] or not is_finite(seconds) or seconds <= 0 or not _valid_day(date):
 			data.days.erase(date)
+	for date in data.focus_sessions.keys():
+		var rows:Variant = data.focus_sessions[date]
+		if rows is Array and data.days.has(date):
+			var clean := []
+			for row in rows:
+				if not row is Array or row.size()!=2:continue
+				if typeof(row[0]) not in [TYPE_INT, TYPE_FLOAT] or typeof(row[1]) not in [TYPE_INT, TYPE_FLOAT]:continue
+				if row[0]>=0 and row[0]<86400 and is_finite(row[1]) and row[1]>0:clean.append([int(row[0]),float(row[1])])
+			if not clean.is_empty():
+				data.focus_sessions[date]=clean
+				continue
+		data.focus_sessions.erase(date)
+	if data.phase not in ["focus","extra"] or not data.focus_sessions.has(data.focus_day):
+		data.focus_day=""
+
+static func _valid_day(date:String)->bool:
+	if date.length()!=10:return false
+	var y:=int(date.left(4))
+	var m:=int(date.substr(5,2))
+	var day:=int(date.right(2))
+	if y<1 or m<1 or m>12 or day<1 or day>31:return false
+	var first:=Time.get_unix_time_from_datetime_dict({"year":y,"month":m,"day":1})
+	return Time.get_date_string_from_unix_time(first+(day-1)*86400)==date
 
 func setup(path: String = "user://milkyfrog.json") -> int:
 	migrated = false
@@ -857,10 +893,6 @@ func save() -> bool:
 		return false
 	_tz_seconds = Time.get_time_zone_from_system().bias * 60
 	data.saved_at = Time.get_unix_time_from_system()
-	var cutoff := _day(data.saved_at - 7.0 * 86400.0)
-	for date in data.days.keys():
-		if str(date) < cutoff:
-			data.days.erase(date)
 	var path := ProjectSettings.globalize_path(_path)
 	var staging := path + ".new"
 	var file := FileAccess.open(staging, FileAccess.WRITE)

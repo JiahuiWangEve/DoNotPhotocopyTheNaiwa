@@ -37,12 +37,14 @@ const LESSONS := {
 		["tomato > pause","点番茄就能暂停","Pause with a click","点时间打开番茄钟","Click the time for Focus",
 		"开始计时后，点小挂件里的番茄暂停，再点继续。点旁边的时间打开番茄钟页面。大番茄也能暂停和继续。","During a session, click the tomato on the widget to pause or resume. Click the time to open Focus. The big tomato works the same way."],
 		["tomato + coin","专注也有奖励","Earn while you focus","每累计 5 分钟","Every 5 minutes",
-		"每专注满 5 分钟，就能得到 2 枚奶币，繁育也会快 1 分钟。繁育暂停时先存下这段时间，继续后再抵扣。","Every five minutes of focus earns two coins and advances the Nursery by a minute. If breeding is paused, the bonus waits for you to resume."]],
+		"每专注满 5 分钟，就能得到 2 枚奶币，繁育也会快 1 分钟。繁育暂停时先存下这段时间，继续后再抵扣。","Every five minutes of focus earns two coins and advances the Nursery by a minute. If breeding is paused, the bonus waits for you to resume."],
+		["tomato","查看过去的专注","Focus history","点「全部记录」","Choose All records",
+		"用左右箭头翻到有记录的月份，点带绿点的日期查看专注时长。旧版记录只有当日合计。","Use the arrows to visit months with records. Select a marked day for details. Older saves only have daily totals."]],
 	"album":[
 		["frog > chick","还没有互动照？","No photos yet?","拖到搭档身上再松手","Drag one pet onto another",
 		"找两只空闲的成员，把一只拖到另一只身上松手。多试几对，有些组合才有特殊互动。新互动和小剧场首次上演时会自动抓拍。","Drag one idle pet onto another and let go. Try a few pairs. Only some have special moves. The Album takes a close-up the first time an interaction or skit plays."],
 		["cat + dog","再演一次","Watch it again","选中互动照，点「重演」","Pick a photo and replay",
-		"选中互动照，点「重演」，原班演员会在相框里再演一次。手动拍的桌面快照只有静态照片。纪念册保留最近 60 张。","Pick an interaction photo and click Replay to see the original cast perform in the frame. Manual snapshots are still images. The Album keeps the latest 60 photos."]],
+		"选中互动照，点「重演」，原班演员会在相框里再演一次。点列表下方的箭头翻页。手动快照无法重演。纪念册保留最近 60 张。","Pick an interaction photo and click Replay to see the original cast perform in the frame. Use the arrows to turn pages. Snapshots are still images. The Album keeps the latest 60 photos."]],
 	"settings":[
 		["small > frog","桌面太挤怎么办？","Need more room?","角色缩放 · 显示器","Pet size • Monitor",
 		"在设置首页用「角色缩放」调节奶家人的大小。接了多块屏幕，直接在「显示器」选它们待在哪一块。点左上角的场景名，还能调整出场人数。","Use Pet size on the main Settings page to resize pets. If you have multiple screens, choose one under Monitor. Click the scene name at the top left to adjust pet limits."],

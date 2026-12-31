@@ -1,9 +1,15 @@
 extends RefCounted
-## Monochrome toolbar icons. All geometry is in a 24 x 24 local grid.
+## Toolbar glyphs use a 24 x 24 grid. The full-colour coin uses the app artwork.
 ## Canvas transforms, materials and modulates are left untouched.
+
+const COIN := preload("res://assets/milky-icon.png")
 
 static func draw(at: CanvasItem, key: String, center: Vector2, size: float, color: Color) -> void:
 	if size <= 0.0 or color.a <= 0.0:
+		return
+	if key=="coin":
+		var bounds:=Rect2(center-Vector2.ONE*size*.5,Vector2.ONE*size)
+		at.draw_texture_rect(COIN,bounds,false,Color(1.,1.,1.,color.a))
 		return
 	var pen := Pen.new()
 	pen.canvas = at
@@ -210,11 +216,6 @@ class Pen:
 				_line([4,20.5, 4,17, 12,10, 20,17, 20,20.5])
 				_line([12,10, 12,3])
 				_line([7.5,7.5, 12,3, 16.5,7.5])
-			"coin":
-				_arc(12,12,9.5,0,360)
-				_line([8,8, 12,12.3, 16,8])
-				_line([12,12.3, 12,17.5])
-				_line([8.5,14, 15.5,14],0.9)
 			"arrow":
 				_line([3,12, 21,12])
 				_line([14,5, 21,12, 14,19])

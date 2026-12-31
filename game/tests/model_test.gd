@@ -107,6 +107,7 @@ func _init() -> void:
 	check(d.phase == "short", "manual break")
 	m.stop_timer()
 	check(d.phase == "idle" and not d.paused and d.remaining == 0.0, "timer reset")
+	_test_focus_history()
 	_test_debug_speed()
 	_test_save()
 	_test_reset()
@@ -846,6 +847,54 @@ func _test_debug_speed() -> void:
 	m.start_focus()
 	m.tick(60)
 	check(m.data.rounds == 1 and m.data.phase == "idle" and m.data.total == 10 and is_equal_approx(m.data.progress,3540.), "one accelerated discovery then hourly copies")
+
+func _test_focus_history():
+	var m:=Model.new()
+	var d:=m.data
+	d.focus_owned=true
+	d.auto_print=false
+	d.days={"2021-03-15":3630.}
+	d.focus_min=1
+	d.overtime=true
+	var midnight:=Time.get_unix_time_from_datetime_string("2024-03-01T00:00:00")-m._tz_seconds
+	m.start_focus()
+	m._advance(40.,false,midnight+10.)
+	d.paused=true
+	m._advance(120.,false,midnight+130.)
+	d.paused=false
+	m._advance(50.,false,midnight+180.)
+	check(d.days["2024-02-29"]==30. and d.days["2024-03-01"]==60.,"split at local midnight without paused time")
+	check(d.phase=="extra" and d.focus_sessions["2024-03-01"]==[[0,60.]],"overtime continues the same row")
+	m.start_break()
+	m._advance(10.,false,midnight+190.)
+	m.start_focus()
+	m._advance(10.,false,midnight+200.)
+	var copy:=Model.new()
+	copy._restore(JSON.parse_string(JSON.stringify(d)))
+	copy._advance(100.,true,midnight+300.)
+	var stored:Dictionary=copy.data
+	check(stored.focus_sessions["2024-03-01"]==[[0,60.],[190,60.]],"offline completion resumes the recorded session once")
+	check(stored.days["2024-03-01"]==120. and stored.days["2021-03-15"]==3630.,"legacy days coexist with new details")
+	var h:=preload("res://scripts/focus_history.gd").new()
+	h.handle(copy,"history_open")
+	h.handle(copy,"history_prev")
+	check(h.date=="2024-02-29" and h.last_day==29,"leap year calendar")
+	h.handle(copy,"history_prev")
+	check(h.date=="2021-03-15" and h.last_day==31,"skip years without focus records")
+	h.handle(copy,"history_today")
+	check(h.date==h.today,"back to current date")
+	var path:=ProjectSettings.globalize_path("res://tests/milkyfrog-days-%s.tmp"%OS.get_process_id())
+	copy.stop_timer()
+	copy._path=path
+	check(copy.save(),"save long focus archive")
+	var loaded:=Model.new()
+	loaded.setup(path)
+	check(loaded.data.days==stored.days and loaded.data.focus_sessions==stored.focus_sessions,"save no longer prunes older dates")
+	loaded.debug_enabled=true
+	loaded._path=""
+	loaded.reset_progress()
+	check(loaded.data.days.is_empty() and loaded.data.focus_sessions.is_empty(),"reset clears both aggregates and sessions")
+	DirAccess.remove_absolute(path)
 
 func _test_save() -> void:
 	var path := ProjectSettings.globalize_path("res://tests/milkyfrog-%s.tmp" % OS.get_process_id())

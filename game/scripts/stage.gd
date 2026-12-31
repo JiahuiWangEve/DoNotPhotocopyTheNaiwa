@@ -10,6 +10,7 @@ signal encounter(kind: String, cast_ids: Array)
 
 var social := preload("res://scripts/social.gd").new()
 
+const Icons = preload("res://scripts/icons.gd")
 const INK := Color("413236")
 const PAPER := Color("fffef4")
 const MINT := Color("71dbc0")
@@ -3579,10 +3580,7 @@ func _icon(b: Buddy, size: Vector2, t: float) -> void:
 			_star(pt, 6.8, MAPLE)
 			_star(pt + Vector2(-10, -5), 3.0, PAPER)
 		"coin":
-			draw_circle(pt, 9.0, INK, true, -1, true)
-			draw_circle(pt, 7.3, Color("ffbf3f"), true, -1, true)
-			draw_circle(pt, 5.0, PAPER, false, 1.4, true)
-			draw_line(pt - Vector2(0, 2.4), pt + Vector2(0, 2.4), INK, 1.8, true)
+			Icons.draw(self,"coin",pt,20.,Color.WHITE)
 		"note":
 			draw_line(pt + Vector2(1, 4), pt + Vector2(1, -8), INK, 3.3, true)
 			draw_line(pt + Vector2(0, -7), pt + Vector2(7, -5), INK, 4.3, true)

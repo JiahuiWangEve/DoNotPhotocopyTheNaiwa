@@ -92,13 +92,29 @@ void fragment() {
 			// Diffused contact shadow. Its width follows the sprite's feet.
 			c=base;
 			a=exp(-dot(st,st)*3.3)*mask;
-		} else {
+		} else if(finish<6.5) {
 			// Small moulded pilot lamp.
 			float len=length(st);
 			c=base*(1.-.28*len)+.36*bell(st.x+.29,.37)*bell(st.y+.36,.36);
 			c+=.12*bell(len-.63,.19)*max(st.y,0.);
 			c=mix(vec3(.38,.25,.07),c,mask);
 			a=max(mask,.49*bell(d-.2,1.2));
+		} else {
+			// A single analytic annulus keeps both sides and the rounded tips
+			// concentric even at fractional widget zoom. Start at twelve o'clock.
+			float rad=h.x-5.;
+			float dist=length(p);
+			float band=abs(dist-rad);
+			float edge=max(.12,.65*length(vec2(dFdx(dist),dFdy(dist))));
+			a=1.-smoothstep(2.25-edge,2.25+edge,band);
+			vec3 track=finish<7.5 ? vec3(.816,.769,.639) : vec3(.467,.506,.380);
+			float turn=radius*.001*TAU;
+			float angle=atan(p.x,-p.y);
+			if (angle<0.) angle+=TAU;
+			vec2 end_pt=vec2(sin(turn),-cos(turn))*rad;
+			float cap=min(distance(p,vec2(0.,-rad)),distance(p,end_pt));
+			float fill=angle<=turn ? 1. : 1.-smoothstep(2.25-edge,2.25+edge,cap);
+			c=mix(track,base,turn>0. ? fill : 0.);
 		}
 		COLOR=vec4(c,a*tint.a);
 	}

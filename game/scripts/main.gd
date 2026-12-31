@@ -209,6 +209,7 @@ func _messages():
 
 func _stats():
 	week=model.week() if d.focus_owned else []
+	if history.opened:history.refresh(model)
 
 static func _layout_metrics(available:Vector2i, zoom:int, space:int, _expanded:bool) -> Dictionary:
 	# Only pets use this logical canvas. The panel and widget are arranged
@@ -698,6 +699,7 @@ func toast(s:String,t:=3.5):
 	queue_redraw()
 
 func _goto(i:int):
+	history.opened=false
 	_stop_replay()
 	if i!=page:settings_more=false
 	if not PAGES.has(i): return
@@ -1062,8 +1064,17 @@ func _input(e):
 		get_viewport().set_input_as_handled()
 		return
 	if e is InputEventKey and e.pressed and not e.echo:
+		if show_panel and page==1 and history.opened and e.keycode in [KEY_LEFT,KEY_PAGEUP,KEY_RIGHT,KEY_PAGEDOWN]:
+			_activate("history_prev" if e.keycode in [KEY_LEFT,KEY_PAGEUP] else "history_next")
+			get_viewport().set_input_as_handled()
+			return
+		if show_panel and page==4 and e.keycode in [KEY_LEFT,KEY_PAGEUP,KEY_RIGHT,KEY_PAGEDOWN]:
+			_activate("prev" if e.keycode in [KEY_LEFT,KEY_PAGEUP] else "next")
+			get_viewport().set_input_as_handled()
+			return
 		if e.keycode==KEY_ESCAPE and show_panel:
-			if selecting>=0 or recipe_page>=0:_activate("back")
+			if page==1 and history.opened:_activate("history_back")
+			elif selecting>=0 or recipe_page>=0:_activate("back")
 			elif page==6 and settings_more:_activate("settings_more")
 			elif windows.maximized:_activate("maximize")
 			else:_fold()
@@ -1349,6 +1360,20 @@ func _activate(id:String,shift:=false):
 		_layout()
 		_save_layout()
 		return
+	if id.begins_with("history_"):
+		if show_panel and page==1 and d.focus_owned:
+			history.handle(model,id)
+			hits.clear()
+			queue_redraw()
+		return
+	if id in ["prev","next"] and show_panel and page==4 and d.album_owned:
+		var rows:=Wide.album_rows(self)
+		var pages:=ceili(float(cfg.album.size())/rows)
+		if pages>1:
+			var current:=floori(float(album_index)/rows)
+			album_index=posmod(current+(1 if id=="next" else -1),pages)*rows
+			_load_photo()
+		return
 	if id.begins_with("photo_") and page==4:
 		album_index=clampi(int(id.substr(6)),0,maxi(0,cfg.album.size()-1))
 		_load_photo()
@@ -1584,10 +1609,6 @@ func _activate(id:String,shift:=false):
 				if not album_texture: toast(tx("先拍一张照片吧","Take a picture first."))
 				elif FileAccess.file_exists(helper) and OS.execute(helper,["copy",_photo_path()])==0: toast(tx("图片已复制","Image copied."))
 				else: toast(tx("未能复制，请从相册目录打开 PNG","Open the PNG from the album folder."))
-			"prev","next":
-				if cfg.album.size()>0:
-					album_index=posmod(album_index+(1 if id=="next" else -1),cfg.album.size())
-					_load_photo()
 			"replay":
 				if d.phase in ["focus","extra"] and cfg.quiet and not d.paused:
 					toast(tx("请先退出安静专注","Leave quiet focus first."))
