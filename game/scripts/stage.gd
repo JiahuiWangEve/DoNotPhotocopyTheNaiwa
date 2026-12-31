@@ -367,7 +367,7 @@ func set_furniture_layout(positions:Dictionary) -> void:
 func sync_cast(ids: Array, placed: Array, traits: Array=[]) -> void:
 	var fresh: Array[Buddy] = []
 	var old := _buddies.duplicate()
-	var capacity:=MAX_ROAM_CAST if _roam else MAX_CAST
+	var capacity:=MAX_ROAM_CAST if _roam else preload("res://scripts/model.gd").MAX_WALK_CAST
 	for slot in ids.size():
 		if fresh.size() >= capacity:
 			break
@@ -1739,7 +1739,7 @@ func _contact_steps(dt:float)->int:
 	if _quiet or _buddies.size()<2: return 1
 	var speed:=0.0
 	var leap_speed:=0.
-	# Don't make every one of 30 full-sized pets run tiny substeps just
+	# Don't make every full-sized pet run tiny substeps just
 	# because one is bouncing. Still sample at least four times per body.
 	var crowded:=_roam and _buddies.size()>MAX_CAST
 	var stride:=7. if crowded else 4.

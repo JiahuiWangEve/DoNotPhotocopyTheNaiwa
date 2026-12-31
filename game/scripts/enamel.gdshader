@@ -12,6 +12,11 @@ varying float radius;
 varying vec4 tint;
 varying vec2 mood;
 
+// Reserved UI modulation for the two break timer icons.
+bool break_icon(vec3 ink) {
+	return ink.r < .002 && ink.g > .995 && abs(ink.b - .75) < .01;
+}
+
 void vertex() {
 	finish = 0.0;
 	radius = 0.;
@@ -19,7 +24,7 @@ void vertex() {
 	half_size = vec2(0.);
 	tint = COLOR;
 	mood = mood_decode(tint.rgb);
-	if (mood.x > .5) COLOR.rgb = vec3(1.);
+	if (mood.x > .5 || break_icon(tint.rgb)) COLOR.rgb = vec3(1.);
 	if (UV.x < -1024.) {
 		finish = floor(-UV.x / 2048.);
 		radius = floor(-UV.y / 2048.);
@@ -38,6 +43,11 @@ float bell(float distance,float width) {
 }
 
 void fragment() {
+	if (finish < .5 && break_icon(tint.rgb)) {
+		vec3 c = COLOR.rgb;
+		float skin = smoothstep(.015, .12, c.r - max(c.g, c.b));
+		COLOR.rgb = mix(c, vec3(mix(c.g,c.r,.16), mix(c.r,c.g,.12), mix(c.b,c.g,.15)), skin);
+	}
 	if (mood.x > .5 && finish < .5) COLOR.rgb = mood_skin(COLOR.rgb, mood);
 	if (finish > .5) {
 		vec2 p=point;

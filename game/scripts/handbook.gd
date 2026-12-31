@@ -168,9 +168,9 @@ func _index(h) -> void:
 		h.action(id,rect)
 		i+=1
 
-func _wrap(s:String,font:Font) -> PackedStringArray:
+func _wrap(s:String,font:Font,width:=352) -> PackedStringArray:
 	var paragraph:=TextParagraph.new()
-	paragraph.width=352
+	paragraph.width=width
 	paragraph.break_flags=TextServer.BREAK_MANDATORY|TextServer.BREAK_WORD_BOUND|TextServer.BREAK_ADAPTIVE
 	paragraph.add_string(s,font,16)
 	var lines:=PackedStringArray()

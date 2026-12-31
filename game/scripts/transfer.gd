@@ -1,5 +1,5 @@
 extends RefCounted
-## The first bytes are the speed test. Each official source writes a separate
+## Download one route at a time. Each official source writes a separate
 ## resumable file. Never join two replies if a server ignored the Range header.
 const COUNT:=4 # older staging directories held four fragments
 const MIN_RATE:=200*1024
@@ -48,6 +48,12 @@ static func _routes(asset:Dictionary,folder:String)->Array:
 	var jobs:=[]
 	for r in routes:
 		jobs.append({"name":r[0],"url":r[1],"path":folder.path_join(r[0]+".part"),"fresh":false})
+	# Keep the two GitHub routes in their original order and try the most
+	# advanced partial first. Identical sizes retain the Gitee preference.
+	if jobs.size()>1 and jobs[0].name=="Gitee":
+		var gt:=_length(jobs[0].path)
+		var gh:=_length(jobs[1].path)
+		if gh>gt and gh<=asset.bytes:jobs.push_front(jobs.pop_at(1))
 	return jobs
 
 func _start(curl:String,job:Dictionary,size:int)->bool:
@@ -92,44 +98,29 @@ func run(owner_node:Node,asset:Dictionary,path:String)->String:
 	for job in jobs:
 		if _valid(job.path,asset):return _take(job,path,jobs)
 		if _length(job.path)>=asset.bytes:job.fresh=true
-	var race:bool=pending.size()>1 and pending[0].name!=pending[1].name
 	while not pending.is_empty():
-		var begin:=Time.get_ticks_msec()
-		var count:=2 if race else 1
-		race=false
-		for i in count:
-			var job:Dictionary=pending.pop_front()
-			if not _start(curl,job,asset.bytes):status="disk"
-		while not _active.is_empty():
+		var job:Dictionary=pending.pop_front()
+		if job.fresh and job.has("initial") and _length(job.path)>job.initial:continue
+		if not _start(curl,job,asset.bytes):
+			status="disk"
+			continue
+		source=job.name
+		received=job.initial
+		var pid:int=_active.keys()[0]
+		while OS.is_process_running(pid):
 			await owner_node.get_tree().create_timer(.2).timeout
-			var fastest:=-1
-			var gain:=-1
-			for pid in _active.keys():
-				var job:Dictionary=_active[pid]
-				var size:=_length(job.path)
-				if OS.is_process_running(pid):
-					if size-job.initial>gain:
-						fastest=pid
-						gain=size-job.initial
-						received=size
-						source=job.name
-					continue
-				_active.erase(pid)
-				if _valid(job.path,asset):return _take(job,path,jobs)
-				if size>=asset.bytes:
-					DirAccess.remove_absolute(job.path)
-					status="invalid"
-				elif size>job.initial and status=="network":status="slow"
-				# Some Gitee endpoints always send a full response (HTTP 200).
-				# Retry once from zero instead of appending a second ZIP header.
-				if job.initial>0 and not job.fresh and (size==job.initial or size>=asset.bytes):
-					job.fresh=true
-					pending.append(job)
-			var elapsed:=Time.get_ticks_msec()-begin
-			if _active.size()==2 and fastest>=0 and elapsed>=1500 and gain*1000>=MIN_RATE*elapsed:
-				for pid in _active.keys():
-					if pid==fastest:continue
-					if OS.is_process_running(pid):OS.kill(pid)
-					pending.push_front(_active[pid])
-					_active.erase(pid)
+			if not _active.has(pid):return "network"
+			received=_length(job.path)
+		_active.erase(pid)
+		if _valid(job.path,asset):return _take(job,path,jobs)
+		var size:=_length(job.path)
+		if size>=asset.bytes:
+			DirAccess.remove_absolute(job.path)
+			status="invalid"
+		elif size>job.initial and status=="network":status="slow"
+		# A server refusing Range may need a single fresh attempt. Do not
+		# discard further progress made by another URL for the same file.
+		if job.initial>0 and not job.fresh and (size==job.initial or size>=asset.bytes):
+			job.fresh=true
+			pending.append(job)
 	return status

@@ -66,6 +66,7 @@ const Wide=preload("res://scripts/wide.gd")
 var windows:=preload("res://scripts/windows.gd").new()
 var handbook:=preload("res://scripts/handbook.gd").new()
 var inbox:=preload("res://scripts/inbox.gd").new()
+var news:=preload("res://scripts/news.gd").new()
 var mail_open:=false
 var canvas_zoom:=1.
 var canvas_origin:=Vector2.ZERO
@@ -269,8 +270,11 @@ func _metrics():
 		album_replay.position=body_origin+frame.position*body_zoom
 		album_replay.scale=Vector2.ONE*body_zoom
 
+func timer_tint()->Color:
+	return Color(0,1,.75) if d.phase in ["short","long","ready"] else Color.WHITE
+
 func _modal()->bool:
-	return handbook.is_open() or mail_open or release_open or reset_pending or trait_target>=0
+	return handbook.is_open() or mail_open or news.opened or release_open or reset_pending or trait_target>=0
 
 func _card_rect()->Rect2:
 	if dock_hidden() or _modal() or (not quick.opened and not inbox.visible()):return Rect2()
@@ -355,6 +359,7 @@ func _draw():
 		var k:=minf(windows.panel.size.x/864.,windows.panel.size.y/506.)
 		_canvas(windows.panel.get_center()-Vector2(432,253)*k,k)
 		if release_open:_release_dialog()
+		elif news.opened:news.draw(self)
 		elif handbook.is_open():handbook.draw(self)
 		elif mail_open:inbox.draw_mail(self)
 		elif reset_pending:_reset_dialog()
@@ -473,7 +478,7 @@ func _dock():
 		var row:=Rect2(x+6,y+81,80,28)
 		surface(row,LCD.lightened(.11) if hover=="watch" else LCD,Finish.GLASS,10)
 		if hover=="watch_toggle":draw_circle(Vector2(x+20,y+95),12,LCD.lightened(.25),true,-1.,true)
-		art(atlas.tomato_paused if d.paused else atlas.tomato,Rect2(x+9,y+84,22,22))
+		art(atlas.tomato_paused if d.paused else atlas.tomato,Rect2(x+9,y+84,22,22),timer_tint())
 		if d.phase=="ready":label(tx("继续","Start"),x+32,y+95,14,SUN,51,true,true)
 		else:display(watch(),Rect2(x+32,y+81,51,28),17,SUN if d.paused or d.phase=="extra" else GLOW)
 		action("watch_toggle",Rect2(row.position,Vector2(26,28)))
@@ -809,7 +814,7 @@ func _scene_preview(x:int,y:int,kind:int):
 		art(atlas.pets[pet],Rect2(x+p[1]-p[3]*.5,y+p[2]-p[3],p[3],p[3]))
 
 func scene_limit(space:int)->int:
-	if space==-1:return int(cfg.get("play_limit",cfg.limit))
+	if space==-1:return mini(model.MAX_PLAY_CAST,int(cfg.get("play_limit",cfg.limit)))
 	return cfg.limit if space==cfg.space else int(cfg.limits[str(space)])
 
 func _scene_shop():
@@ -834,7 +839,7 @@ func _scene_shop():
 		label(cards[i][2],bx,y+(43 if owned else 65),13,SOFT,153)
 		if owned:
 			var limit:=scene_limit(space)
-			var maximum:int=model.cast_limit_for(3 if play else space)
+			var maximum:int=model.cast_limit_for(space)
 			var key:="cap_play" if play else "cap%d"%space
 			label(tx("人数上限","Pet limit"),bx,y+74,13,SOFT,55)
 			btn(key+"-",Rect2(bx+56,y+60,28,26),"",WHITE,SOFT if limit<=1 else INK,"minus")
@@ -1102,6 +1107,7 @@ func _update_failed()->bool:
 	return update_status not in ["","latest","updated","available"]
 
 func _options():
+	btn("news_open",Rect2(365,29,133,32),tx("历史公告","What’s new"),MINT,INK,"",15)
 	if settings_more:_advanced_options()
 	else:_basic_options()
 	if updater._state.is_empty() and (settings_more or _update_failed()):

@@ -97,7 +97,7 @@ func _play(live,kind:String,ids:Array,ending:String,story:int) -> bool:
 	var height:=260 if kind in ["march","storm","pileup"] else 360
 	# One lane per hopper, so their faces don't overlap on the starting line.
 	if kind=="jailbreak":height=clampi(215+32*(actors.size()-1),280,360)
-	# Full-cast jumps can have up to 30 members. Keep separate rows and
+	# Full-cast jumps can have up to 100 members. Keep separate rows and
 	# reserve enough space to land without pushing the neighbours away.
 	var rows:=ceili(actors.size()/10.) if story>=0 else 1
 	var columns:=ceili(float(actors.size())/rows)

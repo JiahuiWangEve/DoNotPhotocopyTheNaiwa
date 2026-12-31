@@ -47,7 +47,9 @@ const SNAIL := 19
 const PATIENCE := 20
 const ACTIVE := [0,9,15,2,1,7,6,16,5,14,3,13,17,11,REWARD,SNAIL]
 const MAX_CAST := 10
-const MAX_ROAM_CAST := 30
+const MAX_WALK_CAST := 20
+const MAX_ROAM_CAST := 100
+const MAX_PLAY_CAST := 30
 const DEFAULT_ROAM_LIMIT := 10
 const DEFAULT_LIMIT := 5
 const MAX_FURNITURE := 8
@@ -561,10 +563,14 @@ func _ids(values: Array, allowed: Array, limit: int, allow_duplicates := false) 
 	return result
 
 static func cast_limit_for(space:int) -> int:
-	return MAX_ROAM_CAST if space==3 else MAX_CAST
+	match space:
+		0:return MAX_WALK_CAST
+		3:return MAX_ROAM_CAST
+		-1:return MAX_PLAY_CAST
+	return MAX_CAST
 
 func _cast_limit(value: Variant, fallback: int, space:=1) -> int:
-	if typeof(value) not in [TYPE_INT, TYPE_FLOAT] or value != int(value): return fallback
+	if typeof(value) not in [TYPE_INT, TYPE_FLOAT] or value != int(value): return clampi(fallback,1,cast_limit_for(space))
 	return clampi(int(value), 1, cast_limit_for(space))
 
 func _restore_space(ui: Dictionary) -> void:
@@ -581,7 +587,7 @@ func _restore_space(ui: Dictionary) -> void:
 		"3": _cast_limit(limits.get("3"), DEFAULT_ROAM_LIMIT, 3)
 	}
 	ui.limit = ui.limits[str(ui.space)]
-	if ui.has("play_limit"):ui.play_limit=_cast_limit(ui.play_limit,ui.limit,3)
+	if ui.has("play_limit"):ui.play_limit=_cast_limit(ui.play_limit,ui.limit,-1)
 	if not ui.get("hide_ui") is bool: ui.hide_ui = false
 	ui.erase("icon_bounce")
 

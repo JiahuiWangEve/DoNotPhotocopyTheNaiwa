@@ -593,14 +593,14 @@ func _test_spaces() -> void:
 	check(not ui.hide_ui and not ui.has("icon_bounce"),"ignore invalid toggle types and discard retired preference")
 	m.setup("")
 	var oversized:Array=[]
-	oversized.resize(34)
+	oversized.resize(104)
 	oversized.fill(0)
-	m._restore({"version":6,"counts":[40],"ui":{"space":3,"limit":27,"limits":{"0":25,"1":25,"3":101},
+	m._restore({"version":6,"counts":[110],"ui":{"space":3,"limit":27,"limits":{"0":25,"1":25,"3":101},
 		"cast":oversized,"behind":true,"icon_bounce":true}})
 	ui=m.data.ui
 	check(ui.space==3 and ui.behind and not ui.has("icon_bounce"),"remove legacy icon preference without switching layers")
-	check(ui.limit==30 and ui.limits=={"0":10,"1":10,"3":30},"only roaming allows up to thirty")
-	check(ui.cast.size()==30 and ui.cast_traits.size()==30,"bound oversized roaming roster and align traits")
+	check(ui.limit==100 and ui.limits=={"0":20,"1":10,"3":100},"per-scene ceilings")
+	check(ui.cast.size()==100 and ui.cast_traits.size()==100,"bound oversized roaming roster and align traits")
 	var path:=ProjectSettings.globalize_path("res://tests/space-%d-%d.tmp"%[OS.get_process_id(),Time.get_ticks_usec()])
 	var file:=FileAccess.open(path,FileAccess.WRITE)
 	if file==null:

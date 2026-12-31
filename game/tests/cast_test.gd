@@ -50,6 +50,7 @@ func _run() -> void:
 	game=Game.new()
 	game.testing=true
 	game.model.setup("")
+	game.inbox.bind(game.model)
 	game.d=game.model.data
 	game.cfg=game.d.ui
 	game.cfg.merge({"cast":[0],"mute":true,"newpet":true})
@@ -140,8 +141,8 @@ func _run() -> void:
 	_round_trip(ten)
 	check(game.cfg.limit == 10,"personal limit retained on relaunch")
 	_layout_limit(0,10)
-	game.stage.sync_cast(ten + [2,7],game.d.placed)
-	expected(ten,"strip stage still enforces limit on excess entries")
+	game.stage.sync_cast(ten,game.d.placed)
+	expected(ten,"walk stage accepts ten entries")
 	_layout_limit(0,3)
 	expected(ten,"lowering the limit hides the last seven slots")
 	_round_trip(ten)
@@ -165,31 +166,39 @@ func _run() -> void:
 	quit(1 if failures else 0)
 
 func _test_roaming_limit() -> void:
+	game.stage.configure(1920,200,"zh",false,false,0,0.)
+	_layout_limit(0,20)
+	game.d.counts[0]=100
+	var walking:Array=[]
+	walking.resize(20)
+	walking.fill(0)
+	_load_roster(walking)
+	expected(walking,"twenty across the desktop")
 	game.stage.configure(1600,900,"zh",false,false,0,0.,true)
-	_layout_limit(Game.ROAM,30)
-	game.d.counts[0]=29
+	_layout_limit(Game.ROAM,100)
+	game.d.counts[0]=99
 	game.d.counts[9]=2
 	game.d.traits["0/1"]=true
 	var copies:Array=[]
-	copies.resize(29)
+	copies.resize(99)
 	copies.fill(0)
 	_load_roster(copies.duplicate())
 	game._change_cast(0,true)
-	expected(copies,"no unowned thirtieth copy")
+	expected(copies,"no unowned copy")
 	game._change_cast(9,true)
 	game._change_cast(9,true)
 	var full:=copies+[9]
-	expected(full,"a thirtieth member can join, a thirty-first cannot")
+	expected(full,"roaming cap at 100")
 	game.stage.sync_cast(full+[9],game.d.placed)
 	expected(full,"stage enforces roaming cap")
-	game.cfg.cast_traits[28]=1
+	game.cfg.cast_traits[98]=1
 	game.stage.configure(864,200,"zh",false,false,0,0.)
 	_layout_limit(1,5)
 	_round_trip(full)
 	game.stage.configure(1600,900,"zh",false,false,0,0.,true)
-	_layout_limit(Game.ROAM,30)
-	expected(full,"all thirty return from a five-pet corner")
-	check(game.stage._buddies[28].trait_id==1,"reserve personality matched to the same slot")
+	_layout_limit(Game.ROAM,100)
+	expected(full,"full roster restored after switching scenes")
+	check(game.stage._buddies[98].trait_id==1,"reserve personality preserved")
 	game._print_cast(2,true)
 	game._sync_cast()
 	expected([2]+copies,"discovery at the hard limit replaces only the very last member")

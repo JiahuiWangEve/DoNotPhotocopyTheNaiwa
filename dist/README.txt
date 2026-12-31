@@ -1,5 +1,5 @@
 Milkyfrog   /   Please Don't Photocopy Milkyfrog
-Windows x64, version 1.12.0
+Windows x64, version 1.12.1
 
 Extract the entire archive and open Milkyfrog.exe. Keep MilkyDesk.exe beside it for click-through in empty areas, the system tray and the startup shortcut. No installation or internet connection is needed. Choose EN at the bottom of the sidebar for English.
 
@@ -59,7 +59,9 @@ Corner keeps pets in a compact group. Horizontal walk lets them move left and ri
 
 In Full desktop roam, drag pets and furniture anywhere in the selected monitor's work area. Angry pets roll toward the nearest companion and try to knock them away. Pets in your hand or using furniture are safe from pursuit.
 
-Each desktop scene remembers its furniture, positions and pet limit. Purchases are shared. Go to Shop → Scenes and use − or + on each unlocked desktop scene's card to set its limit. Corner and Horizontal walk allow up to 10 pets. Full desktop roam defaults to 10 and supports up to 30. Hold Shift while clicking the limit buttons on that card to adjust by five. Add your extra pets in Family.
+During a break, the dock and quick card show a green tomato. Pause or resume the break on the card, or choose Back to focus.
+
+Each desktop scene remembers its furniture, positions and pet limit. Purchases are shared. Go to Shop → Scenes and use − or + on each unlocked desktop scene's card to set its limit. Corner allows 10 pets and Horizontal walk allows 20. Full desktop roam defaults to 10 and supports up to 100. Hold Shift while clicking the limit buttons on that card to adjust by five. Add your extra pets in Family.
 
 Open Settings to adjust pet size or switch monitors. More settings lets you restore the default window layout, mute sounds, decide whether new pets appear automatically and use Quiet while focusing after unlocking Focus.
 
@@ -73,7 +75,7 @@ Start at login is off by default. Turning it on creates Milkyfrog.lnk in your Wi
 
 Milkyfrog checks Gitee and GitHub releases on startup. Review the notes and choose whether to update now or later. Downloads start only after you confirm. You can keep playing if a check fails. Choose Settings → Check for updates to try again.
 
-Keep the game in a writable folder. Milkyfrog compares available download speeds. Retry an interrupted download to resume where supported. You can also use Settings → More settings → Import ZIP to select a newer signed package offline. After verification and confirmation, the game saves and restarts.
+Keep the game in a writable folder. Milkyfrog downloads from one source at a time. Open Settings → What’s new to read past updates offline. Retry an interrupted download to resume where supported. You can also use Settings → More settings → Import ZIP to select a newer signed package offline. After verification and confirmation, the game saves and restarts.
 
 Focus, Album and Playground
 

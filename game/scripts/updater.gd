@@ -169,7 +169,7 @@ func _fetch(owner_node:Node,url:String,out:String="") -> Array:
 	request.timeout=8. if out.is_empty() else 300.
 	request.use_threads=true
 	request.download_chunk_size=32*1024
-	request.accept_gzip=false
+	request.accept_gzip=out.is_empty()
 	request.body_size_limit=1024*1024 if out.is_empty() else _size
 	if not out.is_empty():request.download_file=out
 	owner_node.add_child(request)

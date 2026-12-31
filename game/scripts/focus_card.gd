@@ -27,7 +27,7 @@ func draw(h):
 	if result:
 		h.art(h.atlas.poses_by_name.mini_heart,Rect2(17,13,52,68))
 	else:
-		h.art(h.atlas.tomato_paused if d.paused else h.atlas.tomato,Rect2(15,17,56,56))
+		h.art(h.atlas.tomato_paused if d.paused else h.atlas.tomato,Rect2(15,17,56,56),h.timer_tint())
 		if not idle and not ready:h.action("quick_pause",Rect2(12,12,62,65))
 	var heading:String=h.phase_label()
 	if result:heading=h.tx("本次学习结束","Study complete")
@@ -63,8 +63,11 @@ func draw(h):
 		h.btn("quick_break",left,h.tx("进入休息","Take a break"),h.SUN)
 		if extra:h.btn("quick_start",right,h.tx("直接下一轮","Next round"))
 		else:h.btn("quick_toggle",right,h.tx("继续学习","Resume") if d.paused else h.tx("暂停计时","Pause"))
-	else:
+	elif ready:
 		h.btn("quick_start",Rect2(15,130,290,37),h.tx("继续学习","Back to focus"),h.SUN)
+	else:
+		h.btn("quick_start",left,h.tx("继续学习","Back to focus"),h.SUN)
+		h.btn("quick_toggle",right,h.tx("继续休息","Resume break") if d.paused else h.tx("暂停休息","Pause break"))
 	var key:="quick_details" if result else ("quick_settings" if idle else "quick_end")
 	h.label(footer,30,182,13,h.INK if h.hover==key else h.SOFT,260,true,true)
 	h.action(key,Rect2(30,169,260,27))

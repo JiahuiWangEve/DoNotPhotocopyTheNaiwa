@@ -72,7 +72,7 @@ func _ready():
 	if cfg.space not in [0,1,ROAM]: cfg.space=1
 	cfg.merge({"limits":{"0":cfg.limit,"1":cfg.limit,"3":model.DEFAULT_ROAM_LIMIT},"hide_ui":false})
 	cfg.limit=clampi(int(cfg.limits[str(cfg.space)]),1,model.cast_limit_for(cfg.space))
-	if d.playground_owned and not cfg.has("play_limit"):cfg.play_limit=cfg.limit
+	if d.playground_owned and not cfg.has("play_limit"):cfg.play_limit=mini(model.MAX_PLAY_CAST,cfg.limit)
 	cfg.screen=clampi(cfg.screen,0,maxi(0,DisplayServer.get_screen_count()-1))
 	_restore_cast(offline)
 	show_panel=cfg.panel
@@ -107,7 +107,7 @@ func _ready():
 	elif "--milkyfrog-updated" in OS.get_cmdline_user_args():
 		update_status="updated"
 	if not testing and profile=="user://" and not OS.has_feature("editor") and not has_meta("external_test"):
-		_check_release.call_deferred(true)
+		if "--offline-start" not in OS.get_cmdline_user_args():_check_release.call_deferred(true)
 	if testing and not has_meta("external_test"): _verify.call_deferred()
 
 func _single() -> bool:
@@ -1120,6 +1120,7 @@ func _reader(opened:bool):
 	if not opened:
 		handbook.close()
 		mail_open=false
+		news.opened=false
 	step_hold=""
 	hits.clear()
 	queue_redraw()
@@ -1158,7 +1159,7 @@ func _reader_input(e):
 			KEY_ESCAPE:id="close"
 			KEY_LEFT,KEY_PAGEUP:id="prev"
 			KEY_RIGHT,KEY_PAGEDOWN:id="next"
-	if id in ["close","next","prev"]:id=("mail_" if mail_open else "guide_")+id
+	if id in ["close","next","prev"]:id=("news_" if news.opened else ("mail_" if mail_open else "guide_"))+id
 	if not id.is_empty():_activate(id)
 	get_viewport().set_input_as_handled()
 
@@ -1167,7 +1168,7 @@ func _input(e):
 	if playground:
 		_play_input(e)
 		return
-	if handbook.is_open() or mail_open:
+	if handbook.is_open() or mail_open or news.opened:
 		_reader_input(e)
 		return
 	if drag_window:
@@ -1319,8 +1320,8 @@ func _step(id:String,shift:=false):
 		if not show_panel or page!=3 or shop_tab!=Shop.SCENES:return
 		var target:=-1 if k=="cap_play" else int(k.right(1))
 		if not (d.playground_owned if target==-1 else model.has_space(target)):return
-		if shift and target in [-1,ROAM]:n*=5
-		var maximum:int=model.cast_limit_for(ROAM if target==-1 else target)
+		if shift and target in [-1,0,ROAM]:n*=5
+		var maximum:int=model.cast_limit_for(target)
 		var value:=clampi(scene_limit(target)+n,1,maximum)
 		if target==-1:cfg.play_limit=value
 		else:
@@ -1470,6 +1471,13 @@ func _reset_save():
 
 func _activate(id:String,shift:=false):
 	if id.is_empty() or playground: return
+	if news.opened or id=="news_open":
+		var was_open:bool=news.opened
+		news.handle(self,id)
+		if news.opened!=was_open:_reader(news.opened)
+		hits.clear()
+		queue_redraw()
+		return
 	if release_open:
 		_release_action(id)
 		return
@@ -1642,7 +1650,7 @@ func _activate(id:String,shift:=false):
 	elif id=="tool_playground":
 		if not show_panel or page!=3 or shop_tab!=Shop.SCENES:return
 		if d.playground_owned or model.unlock("playground"):
-			if not cfg.has("play_limit"):cfg.play_limit=cfg.limit
+			if not cfg.has("play_limit"):cfg.play_limit=mini(model.MAX_PLAY_CAST,cfg.limit)
 			_enter_playground()
 		else:toast(tx("还差 %d 枚奶币","Need %d more coins")%(model.PLAYGROUND_COST-d.coins))
 	elif id in ["tool_focus","tool_album"]:
