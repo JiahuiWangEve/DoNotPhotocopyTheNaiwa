@@ -4,6 +4,7 @@
 //          or MilkyDesk.exe startup <status|enable|disable|update>
 #define NOMINMAX
 #include <windows.h>
+#include <wtsapi32.h>
 #include <shellapi.h>
 #include <shlobj.h>
 #include <wincodec.h>
@@ -280,6 +281,17 @@ bool write_message(const wchar_t* name, const std::string& value) {
     return false;
 }
 
+// Only report changes. SW_HIDE (tray/fullscreen) need not change Godot's
+// window mode. Keep the pause request latched even across suspend/resume.
+bool locked = false, suspended = false;
+int last_state = -1;
+void report_presence() {
+    int state = locked || suspended ? 2 : (!IsWindowVisible(game) || IsIconic(game) ? 1 : 0);
+    if (state == last_state) return;
+    if (state == 2 && !write_message(L"study.pause", identity)) return;
+    if (write_message(L"desk.visibility", std::to_string(state))) last_state = state;
+}
+
 bool fullscreen() {
     HWND fg = GetForegroundWindow();
     if (!fg || fg == GetDesktopWindow() || fg == GetShellWindow() || !IsWindowVisible(fg) || IsIconic(fg))
@@ -398,6 +410,7 @@ void check(HWND window) {
     }
     was_fullscreen = full;
     update_layer();
+    report_presence();
 }
 
 // Verify the saved PID against the registered game HWND. On Windows the engine's
@@ -452,6 +465,18 @@ LRESULT CALLBACK procedure(HWND window, UINT msg, WPARAM w, LPARAM l) {
         return 0;
     }
     switch (msg) {
+    case WM_WTSSESSION_CHANGE:
+        if (w == WTS_SESSION_LOCK || w == WTS_SESSION_UNLOCK) {
+            locked = w == WTS_SESSION_LOCK;
+            report_presence();
+        }
+        return 0;
+    case WM_POWERBROADCAST:
+        if (w == PBT_APMSUSPEND || w == PBT_APMRESUMEAUTOMATIC || w == PBT_APMRESUMESUSPEND) {
+            suspended = w == PBT_APMSUSPEND;
+            report_presence();
+        }
+        return TRUE;
     case WM_TIMER:
         if (w == 2) pointer_routing.tick();
         else check(window);
@@ -464,6 +489,7 @@ LRESULT CALLBACK procedure(HWND window, UINT msg, WPARAM w, LPARAM l) {
         else if (l == WM_RBUTTONUP) menu(window);
         return 0;
     case WM_DESTROY:
+        WTSUnRegisterSessionNotification(window);
         KillTimer(window, 1);
         KillTimer(window, 2);
         pointer_routing.stop();
@@ -507,6 +533,8 @@ int run(HINSTANCE instance, const wchar_t* id, const wchar_t* directory) {
     HWND window = CreateWindowW(cls.lpszClassName, L"Milkyfrog", WS_POPUP,
                                 0, 0, 0, 0, nullptr, nullptr, instance, nullptr);
     if (!window) return 13;
+    WTSRegisterSessionNotification(window, NOTIFY_FOR_THIS_SESSION);
+    report_presence();
     explorer_started = RegisterWindowMessageW(L"TaskbarCreated");
     hotkey = RegisterHotKey(window, 1, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_F9) != FALSE;
     tray.cbSize = sizeof(tray);

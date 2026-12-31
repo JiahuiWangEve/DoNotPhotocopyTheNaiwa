@@ -23,7 +23,7 @@ const LESSONS := {
 		"选「原样复印」，再选想要的成员。每复印一只，就能多摆一只同款。想找新成员，点「试个新组合」。","Choose Clone and pick a pet to make another copy for your desk. To meet someone new, click Try a new pair."]],
 	"family":[
 		["frog > frog","怎么让它出场？","Put a pet on your desk","点一次看详情，再点出场","Select, then click again",
-		"点头像选中成员，再点一次放到桌上。右键头像收回一只。「出场 1 / 2」表示你有两只，其中一只在场。","Click a portrait twice to select the pet and place it. Right-click to bring one back. On desk 1 / 2 means you own two and one is out."],
+		"点头像选中成员，再点一次放到桌上。右键头像收回一只。同种成员同时出场只算一份陪伴时长，收进托盘后暂停累计。","Click a portrait twice to select the pet and place it. Right-click to bring one back. Time together counts once per species and stops when the game is hidden in the tray."],
 		["frog + frog","同款还能再加吗？","Can I add more?","繁育室 · 原样复印","Nursery • Clone",
 		"每复印一只，就能多摆一只同款。桌上满了，先收回一只，或到「商店 → 场景」调高当前场景的人数上限，再回图鉴添加。","Each clone gives you one more pet to place. If the desk is full, take a pet back or raise the current scene’s limit in Shop → Scenes. Then add it here."],
 		["chick + chick","问号后面是谁？","Who’s behind the question mark?","点问号看线索","Click ? for a clue",
@@ -34,12 +34,12 @@ const LESSONS := {
 		["sofa + sofa","买一次能用几次？","How many can I use?","同款家具可重复摆放","Buy once, place many",
 		"每种家具只需买一次。每买一种，下一种涨 20 枚奶币。功能永久解锁，性格按角色种类单独购买。","Buy each piece of furniture once and place copies of it. The next type costs 20 coins more. Tools stay unlocked. Buy traits separately for each species."]],
 	"timer":[
-		["tomato > pause","点番茄就能暂停","Pause with a click","点时间打开番茄钟","Click the time for Focus",
-		"开始计时后，点小挂件里的番茄暂停，再点继续。点旁边的时间打开番茄钟页面。大番茄也能暂停和继续。","During a session, click the tomato on the widget to pause or resume. Click the time to open Focus. The big tomato works the same way."],
+		["tomato > pause","点番茄就能暂停","Pause with a click","点时间展开快捷操作","Click the time for controls",
+		"右键小挂件开始学习，点番茄暂停或继续。自主节奏到点后继续计时。点时间选「进入休息」或「直接下一轮」，休息结束后手动继续。","Right-click the widget to start. Click the tomato to pause or resume. Flexible mode keeps counting after the bell. Click the time to take a break or start the next round."],
 		["tomato + coin","专注也有奖励","Earn while you focus","每累计 5 分钟","Every 5 minutes",
 		"每专注满 5 分钟，就能得到 2 枚奶币，繁育也会快 1 分钟。繁育暂停时先存下这段时间，继续后再抵扣。","Every five minutes of focus earns two coins and advances the Nursery by a minute. If breeding is paused, the bonus waits for you to resume."],
 		["tomato","查看过去的专注","Focus history","点「全部记录」","Choose All records",
-		"用左右箭头翻到有记录的月份，点带绿点的日期查看专注时长。旧版记录只有当日合计。","Use the arrows to visit months with records. Select a marked day for details. Older saves only have daily totals."]],
+		"点「结束本次学习」看总专注时长。按场次查看各段明细，休息和暂停不计入总时长。旧记录请按日期查看。","End session to see your total focus time. Sessions shows each interval, excluding breaks and pauses from the total. Choose Calendar for older records."]],
 	"album":[
 		["frog > chick","还没有互动照？","No photos yet?","拖到搭档身上再松手","Drag one pet onto another",
 		"找两只空闲的成员，把一只拖到另一只身上松手。多试几对，有些组合才有特殊互动。新互动和小剧场首次上演时会自动抓拍。","Drag one idle pet onto another and let go. Try a few pairs. Only some have special moves. The Album takes a close-up the first time an interaction or skit plays."],
@@ -84,7 +84,7 @@ const LESSONS := {
 		"在图鉴选中角色，点「选性格」。用每行的加减号调整这种性格的出场数。点「换入」替换一只，桌上总数不变。","Select a portrait in Family and open Traits. Use the plus and minus buttons on each row to change the count. Swap in replaces one pet without changing the total."]],
 	"dock":[
 		["frog + tomato","挂件上能点哪里？","What can I click?","头像看繁育，时间看专注","Portrait • Time",
-		"点圆形进度打开繁育室。点小番茄暂停或继续，点时间打开番茄钟。菜单键展开大面板，点信封找回先前的消息。","The progress ring opens the Nursery. Click the tomato to pause or resume, or the time to open Focus. The menu opens the big panel. The envelope shows past messages."],
+		"点圆形进度打开繁育室。点小番茄暂停或继续，点时间展开快捷操作。菜单键展开大面板，点信封找回先前的消息。","The progress ring opens the Nursery. Click the tomato to pause or resume, or the time for controls. The menu opens the big panel. The envelope shows past messages."],
 		["small > frog","摆到顺手的位置","Make it fit","拖顶部四点移动，拉四角缩放","Move at the top • Resize at corners",
 		"桌角拖四点移动整排，到屏幕边缘继续拖可换边。横向散步时，上下拖调高度，左右拖换边。全桌面放养可自由移动挂件。","In Corner, move the row and drag past an edge to switch sides. In Horizontal walk, drag up or down to move the row, left or right to switch sides. In Full desktop roam, move the widget freely."]],
 	"panel":[

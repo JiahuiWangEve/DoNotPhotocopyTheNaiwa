@@ -55,7 +55,8 @@ const FURNITURE_STEP := 20
 const FOCUS_COST := 25
 const ALBUM_COST := 40
 const PLAYGROUND_COST := 25
-const SAVE_VERSION := 8
+const SAVE_VERSION := 9
+var study_book:=preload("res://scripts/study_book.gd").new()
 const SPACES := [0,1,3]
 const SPACE_PRICES := {0:10, 1:0, 3:30}
 const Mail = preload("res://scripts/inbox.gd")
@@ -131,7 +132,8 @@ func _new_save() -> Dictionary:
 		"other_progress": 0.0, "patient_jobs":0, "boosted_hour":false, "rush_count": 0, "quick_rush_count": 0, "focus_credit": 0.0, "banked_seconds": 0.0,
 		"focus_owned": false, "album_owned": false, "playground_owned": false, "owned": [8], "placed": [8], "traits": {},
 		"passive": 0.0, "focus_min": 25, "short_min": 5, "long_min": 15,
-		"auto_next": false, "overtime": false, "phase": "idle", "remaining": 0.0,
+		"study":{}, "studies":[], "companions":{}, "phase_duration":0,
+		"auto_next": false, "overtime": true, "phase": "idle", "remaining": 0.0,
 		"paused": false, "rounds": 0, "days": {}, "focus_sessions": {}, "focus_day": "", "ui": {}
 	}
 	for i in FROGS.size():
@@ -430,44 +432,52 @@ func _phase(phase: String, minutes: int) -> void:
 	if phase != "extra":data.focus_day = ""
 	data.phase = phase
 	data.paused = false
+	data.phase_duration=minutes*60
 	data.remaining = float(minutes) * 60.0
 
-func start_focus() -> void:
+func _local_time(when:float)->float:
+	return (when if when>0. else Time.get_unix_time_from_system())+_tz_seconds
+
+func start_focus(when:=0.) -> void:
+	if not data.focus_owned:return
+	study_book.undo.clear()
+	study_book.begin(data,_local_time(when))
 	_phase("focus", data.focus_min)
 
 func start_break() -> void:
-	if data.rounds > 0 and data.rounds % 4 == 0:
+	if not data.focus_owned:return
+	study_book.undo.clear()
+	if data.phase!="focus" and data.rounds > 0 and data.rounds % 4 == 0:
 		_phase("long", data.long_min)
 	else:
 		_phase("short", data.short_min)
 
-func stop_timer() -> void:
+func stop_timer(manual:=true,when:=0.) -> void:
+	study_book.finish(data,_local_time(when),manual)
 	_phase("idle", 0)
 
 func skip_timer() -> void:
 	match data.phase:
-		"focus":
-			_phase("short", data.short_min)
-		"extra":
-			start_break()
-		"short", "long":
-			start_focus()
+		"focus","extra":start_break()
+		"short","long","ready":start_focus()
 
 func _finish_phase(offline: bool, when: float = 0.) -> void:
 	var finished: String = data.phase
 	Mail.post(data,"focus" if finished=="focus" else "break",-1,"",0,when)
 	if finished == "focus":
 		data.rounds += 1
-		if data.overtime:
-			_phase("extra", 0)
-		elif data.auto_next and not offline:
-			start_break()
-		else:
-			stop_timer()
+		if not data.study.is_empty():data.study.rounds+=1
+		if data.auto_next and not offline:
+			if data.rounds%4==0:_phase("long",data.long_min)
+			else:_phase("short",data.short_min)
+		elif data.overtime and not data.auto_next:
+			_phase("extra",0)
+		else:stop_timer(false,when)
 	elif data.auto_next and not offline:
-		start_focus()
-	else:
-		stop_timer()
+		start_focus(when)
+	elif data.overtime and not data.auto_next:
+		_phase("ready",0)
+	else:stop_timer(false,when)
 	if not offline:
 		phase_changed.emit(finished)
 
@@ -483,7 +493,7 @@ func _advance(seconds: float, offline: bool, now: float, allow_debug := true) ->
 		data.banked_seconds=0.
 		_settle_jobs(offline,now-seconds)
 	while remaining > 0.0:
-		var running: bool = data.focus_owned and not data.paused and data.phase != "idle"
+		var running: bool = data.focus_owned and not data.paused and data.phase not in ["idle","ready"] and not (offline and data.phase=="extra")
 		var timed: bool = running and data.phase != "extra"
 		var working:bool=running and (data.phase=="focus" or (data.phase=="extra" and not offline))
 		var printing: bool = data.auto_print
@@ -500,12 +510,17 @@ func _advance(seconds: float, offline: bool, now: float, allow_debug := true) ->
 		if printing:
 			if rate>1. and machine_time==REGULAR_SECONDS and chunk>0.:data.boosted_hour=true
 			data.progress += chunk * rate
+		if not data.study.is_empty():
+			if working:study_book.add(data,"work",chunk)
+			elif data.paused:study_book.add(data,"pause",chunk)
+			elif data.phase in ["short","long","ready"]:study_book.add(data,"rest",chunk)
 		if working:
 			_focus_log(now - remaining, chunk)
 			data.focus_credit+=chunk
 			if data.focus_credit>=FOCUS_INTERVAL-1e-9:
 				data.focus_credit=maxf(0.,data.focus_credit-FOCUS_INTERVAL)
 				data.coins+=FOCUS_COINS
+				if not data.study.is_empty():data.study.coins+=FOCUS_COINS
 				if printing: data.progress+=FOCUS_ADVANCE
 				else: data.banked_seconds+=FOCUS_ADVANCE
 		data.passive += chunk
@@ -746,8 +761,14 @@ func _restore(saved: Dictionary) -> void:
 	if data.partner not in BREEDABLE or data.counts[data.partner]==0:data.partner=9
 	for key in ["focus_min", "short_min", "long_min"]:
 		data[key] = clampi(data[key], 1, 240)
-	if not data.focus_owned or data.phase not in ["focus", "short", "long", "extra"]:
-		stop_timer()
+	if not data.focus_owned or data.phase not in ["focus", "short", "long", "extra","ready"]:
+		_phase("idle",0)
+	if old_version<9:
+		data.overtime=not data.auto_next
+		data.phase_duration=60*int(data.short_min if data.phase=="short" else data.long_min if data.phase=="long" else data.focus_min)
+	for key in data.companions.keys():
+		var value:Variant=data.companions[key]
+		if not key is String or not key.is_valid_int() or int(key) not in ACTIVE or typeof(value) not in [TYPE_INT,TYPE_FLOAT] or not is_finite(value) or value<0.:data.companions.erase(key)
 	data.owned = _ids(data.owned, range(PROPS.size()), PROPS.size())
 	if 8 not in data.owned:
 		data.owned.append(8)
@@ -797,6 +818,7 @@ func _restore_focus_history() -> void:
 		data.focus_sessions.erase(date)
 	if data.phase not in ["focus","extra"] or not data.focus_sessions.has(data.focus_day):
 		data.focus_day=""
+	study_book.restore(data,_local_time(data.saved_at))
 
 static func _valid_day(date:String)->bool:
 	if date.length()!=10:return false
@@ -816,6 +838,7 @@ func setup(path: String = "user://milkyfrog.json") -> int:
 	debug_rate = 120
 	_path = path
 	_backup_used = false
+	study_book.undo.clear()
 	data = _new_save()
 	if path.is_empty():
 		return 0
@@ -891,6 +914,7 @@ func reset_progress() -> ResetResult:
 	refunded=0
 	reward_pending=false
 	snail_pending=false
+	study_book.undo.clear()
 	if path.is_empty(): return ResetResult.DONE
 	var failed:=false
 	for suffix in [".bak",".new"]:

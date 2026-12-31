@@ -21,6 +21,7 @@ const PAGES := {
 	0:["繁育室","Nursery"], 2:["家族图鉴","Family"], 3:["商店","Shop"],
 	1:["番茄钟","Focus"], 4:["纪念册","Album"], 6:["设置","Settings"]
 }
+var quick:=preload("res://scripts/focus_card.gd").new()
 var selecting:=-1
 var recipe_page:=-1
 var next_parent:=0
@@ -120,7 +121,8 @@ func fmt(seconds: float) -> String:
 
 func watch() -> String:
 	if d.phase=="idle": return fmt(60*d.focus_min)
-	return ("+" if d.phase=="extra" else "") + fmt(d.remaining)
+	if d.phase=="extra":return "+"+fmt(floor(d.remaining))
+	return fmt(d.remaining)
 
 func phase_label() -> String:
 	if d.paused: return tx("已暂停","Paused")
@@ -128,7 +130,8 @@ func phase_label() -> String:
 		"focus": return tx("专注中","In focus")
 		"short": return tx("短休息","Break")
 		"long": return tx("长休息","Long break")
-		"extra": return tx("正计时","Overtime")
+		"extra": return tx("继续计时","Overtime")
+		"ready":return tx("休息结束","Break over")
 	return tx("准备专注","Ready")
 
 func surface(r:Rect2, color:Color, finish:int, radius:float):
@@ -270,11 +273,13 @@ func _modal()->bool:
 	return handbook.is_open() or mail_open or release_open or reset_pending or trait_target>=0
 
 func _card_rect()->Rect2:
-	if dock_hidden() or _modal() or not inbox.visible():return Rect2()
+	if dock_hidden() or _modal() or (not quick.opened and not inbox.visible()):return Rect2()
 	var area:=Vector2(get_window().content_scale_size)
 	var dock:=dock_rect()
 	var z:=clampf(windows.dock_zoom,1.,1.7)
-	var size:=Vector2(320,102)*z
+	var logical:=Vector2(320,200 if quick.opened else 102)
+	z=minf(z,minf(area.x/logical.x,area.y/logical.y))
+	var size:=logical*z
 	var x:=dock.position.x-10.-size.x if dock.get_center().x>=area.x*.5 else dock.end.x+10.
 	var y:=dock.end.y-size.y
 	var pos:=Vector2(x,y).clamp(Vector2.ZERO,area-size)
@@ -290,6 +295,7 @@ func _card_rect()->Rect2:
 		for pt in candidates:
 			var r:=Rect2(pt.clamp(Vector2.ZERO,area-size),size)
 			if not windows.panel.intersects(r) and not dock.intersects(r):return r
+		if quick.opened:return Rect2((windows.panel.get_center()-size*.5).clamp(Vector2.ZERO,area-size),size)
 		# The envelope keeps its badge while an enlarged menu covers the card.
 		return Rect2()
 	return Rect2(pos,size)
@@ -357,8 +363,9 @@ func _draw():
 	var card:=_card_rect()
 	if card.has_area():
 		_canvas(card.position,card.size.x/320.)
-		inbox.draw_card(self,Rect2(0,0,320,102))
-	if note_time>0 and not notice.is_empty():
+		if quick.opened:quick.draw(self)
+		else:inbox.draw_card(self,Rect2(0,0,320,102))
+	if note_time>0 and not notice.is_empty() and not quick.opened:
 		var span:=minf(width-14,maxf(160,ui_font.get_string_size(notice,HORIZONTAL_ALIGNMENT_LEFT,-1,15).x+44))
 		var k:=minf(clampf(windows.dock_zoom,1.,1.6),(width-8.)/span)
 		var base:=windows.panel if show_panel else (card if card.has_area() else dock_rect())
@@ -467,7 +474,8 @@ func _dock():
 		surface(row,LCD.lightened(.11) if hover=="watch" else LCD,Finish.GLASS,10)
 		if hover=="watch_toggle":draw_circle(Vector2(x+20,y+95),12,LCD.lightened(.25),true,-1.,true)
 		art(atlas.tomato_paused if d.paused else atlas.tomato,Rect2(x+9,y+84,22,22))
-		display(watch(),Rect2(x+32,y+81,51,28),17,SUN if d.paused else GLOW)
+		if d.phase=="ready":label(tx("继续","Start"),x+32,y+95,14,SUN,51,true,true)
+		else:display(watch(),Rect2(x+32,y+81,51,28),17,SUN if d.paused or d.phase=="extra" else GLOW)
 		action("watch_toggle",Rect2(row.position,Vector2(26,28)))
 		action("watch",Rect2(x+32,y+81,54,28))
 	var yy:=shell.end.y-14.
@@ -715,22 +723,25 @@ func _focus():
 	shadow(265,197,58,14)
 	var tomato:=Rect2(205,91,117,117)
 	art(atlas.tomato_paused if d.paused and not idle else atlas.tomato,tomato)
-	if not idle:action("focus_tomato",tomato)
+	if not idle and d.phase!="ready":action("focus_tomato",tomato)
 	surface(Rect2(338,79,280,136),LCD,Finish.GLASS,22)
 	label(phase_label(),350,104,15,GLOW,256,true,true)
 	display(watch(),Rect2(344,110,268,69),60)
-	var duration:float=60.0*float(d.short_min if d.phase=="short" else d.long_min if d.phase=="long" else d.focus_min)
+	var duration:float=maxf(1.,d.phase_duration)
 	var ratio:=0. if idle else (1. if d.phase=="extra" else clampf(1.-float(d.remaining)/duration,0.,1.))
 	box(Rect2(372,188,212,9),Color("798464"),4)
 	box(Rect2(372,187,212,9),Color("2a2e1d"),4)
 	if ratio>0.: box(Rect2(373,188,maxf(6,210*ratio),7),SUN,4)
 	if idle:
 		btn("start",Rect2(646,91,183,48),tx("开始专注","Start focus"),SUN,INK,"",17)
-		btn("break",Rect2(646,154,183,46),tx("开始休息","Take a break"))
+		btn("break",Rect2(646,154,183,46),tx("进入休息","Take a break"))
 	else:
-		btn("pause",Rect2(646,91,183,48),tx("继续","Resume") if d.paused else tx("暂停","Pause"),SUN,INK,"",17)
-		btn("skip",Rect2(646,154,87,46),tx("休息","Break") if d.phase=="extra" else tx("跳过","Skip"))
-		btn("stop",Rect2(742,154,87,46),tx("结束","End"),WHITE,RED)
+		var working:bool=d.phase in ["focus","extra"]
+		var forward:bool=d.phase in ["extra","ready"]
+		var title:String=tx("继续学习","Back to focus") if d.phase=="ready" else (tx("直接下一轮","Next round") if forward else (tx("继续","Resume") if d.paused else tx("暂停","Pause")))
+		btn("start" if forward else "pause",Rect2(646,80,183,40),title,SUN,INK,"",16)
+		if d.phase!="ready":btn("skip",Rect2(646,128,183,39),tx("进入休息","Take a break") if working else tx("继续学习","Back to focus"))
+		btn("stop",Rect2(646,175,183,39),tx("结束本次学习","End session"),WHITE,RED,"",14)
 	rule(207,233,619)
 	for i in 3:
 		var x := 205+211*i
@@ -739,15 +750,19 @@ func _focus():
 		btn(field+"-",Rect2(x+10,275,36,32),"",PAPER,INK,"minus")
 		label(tx("%d 分钟","%d min")%d[field],x+48,291,17,INK,107,true,true)
 		btn(field+"+",Rect2(x+157,275,36,32),"",PAPER,INK,"plus")
-	tickbox("auto_next",205,342,d.auto_next,tx("自动开始下一轮","Auto-start next session"),243)
-	tickbox("overtime",457,342,d.overtime,tx("到点转正计时","Count up after focus"),233)
-	label(tx("时长下轮生效","Times apply next round"),680,342,13,SOFT,149,true)
+	var mode:=1 if d.auto_next else (0 if d.overtime else 2)
+	for i in 3:
+		var chosen:bool=mode==i
+		btn("pace%d"%i,Rect2(205+143*i,324,134,34),local([["自主节奏","Flexible"],["自动循环","Auto-cycle"],["标准倒计时","Countdown"]][i]),MINT if chosen else WHITE,GREEN if chosen else SOFT,"",14)
+		if chosen:draw_circle(Vector2(219+143*i,341),3,GREEN)
+	label(tx("时长下轮生效","Times apply next round"),641,341,13,SOFT,188,true)
 	well(Rect2(205,372,624,104),MILK,14)
 	label(tx("今日专注","Today"),225,393,14,SOFT,111)
 	label(tx("%d 分钟","%d min")%week[6],224,416,21,GREEN,137,false,true)
 	btn("history_open",Rect2(222,435,118,29),tx("全部记录","All records"),MINT,GREEN,"",14)
 	var until_reward:=fmt(model.FOCUS_INTERVAL-d.focus_credit)
-	label(tx("下次奖励  %s","Next reward  %s")%until_reward,324,46,13,SOFT,208,true)
+	var summary:String=tx("下次奖励  %s","Next reward  %s")%until_reward if d.study.is_empty() else tx("本次已学  ","Studied  ")+model.study_book.clock(d.study.total)
+	label(summary,324,46,14,GREEN,208,true,true)
 	for i in 7:
 		var x := 395+i*62
 		var high:=maxf(3.0,41.0*week[i]/maxf(1,week.max()))
@@ -970,7 +985,7 @@ func _trait_shop():
 func _tools():
 	var tools:=[
 		["focus",model.FOCUS_COST,tx("番茄钟","Focus timer"),
-			tx("自定义专注和休息时长，按日期查看记录。","Set focus and break times. Browse focus history."),
+			tx("自定义时长，按场次或日期查看专注记录。","Set focus and break times. Browse focus history."),
 			tx("每专注 5 分钟，得 2 奶币，繁育快 1 分钟。","Every 5 min earns 2 coins and 1 min off breeding.")],
 		["album",model.ALBUM_COST,tx("纪念册","Photo album"),
 			tx("自动抓拍特殊互动和小剧场，保留最近 60 张。","Save your last 60 encounters and skits."),

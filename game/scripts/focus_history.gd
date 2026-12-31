@@ -52,10 +52,21 @@ func _pages(d)->int:
 func handle(model,id:String):
 	if id=="history_open":
 		opened=true
+		by_run=false
 		refresh(model,true)
 		return
 	if not opened:return
 	match id:
+		"history_runs":
+			by_run=true
+			chosen=0
+			part_page=0
+		"history_calendar":by_run=false
+		"history_run_newer","history_run_older":
+			chosen=clampi((floori(chosen/float(SLOTS))+(1 if id=="history_run_older" else -1))*SLOTS,0,maxi(0,_count(model.data)-1))
+			part_page=0
+		"history_part_prev":part_page=maxi(0,part_page-1)
+		"history_part_next":part_page+=1
 		"history_back":opened=false
 		"history_today":_select(today)
 		"history_prev":_select_month(model,months.find(date.left(7))-1)
@@ -63,6 +74,9 @@ func handle(model,id:String):
 		"history_earlier":row_page=mini(row_page+1,maxi(0,_pages(model.data)-1))
 		"history_later":row_page=maxi(0,row_page-1)
 		_:
+			if id.begins_with("history_pick_"):
+				chosen=int(id.trim_prefix("history_pick_"))
+				part_page=0
 			if id.begins_with("history_day_"):
 				var day:=int(id.trim_prefix("history_day_"))
 				if day>=1 and day<=last_day:_select(date.left(7)+"-%02d"%day)
@@ -73,13 +87,79 @@ func _time(h,seconds:float)->String:
 	if s<3600:return h.tx("%d 分钟","%d min")%(s/60) if s%60==0 else h.tx("%d 分 %02d 秒","%dm %02ds")%[s/60,s%60]
 	return h.tx("%d 小时 %02d 分","%dh %02dm")%[s/3600,(s/60)%60]
 
+
+const SLOTS:=5
+const Book=preload("res://scripts/study_book.gd")
+var by_run:=false
+var chosen:=0
+var part_page:=0
+
+func _count(d)->int:
+	return d.studies.size()+int(not d.study.is_empty())
+
+func _entry(d,index:int)->Dictionary:
+	if not d.study.is_empty():
+		if index==0:return d.study
+		index-=1
+	return d.studies[d.studies.size()-1-index]
+
+func _runs(h):
+	var d:Dictionary=h.d
+	var n:=_count(d)
+	h.well(Rect2(205,132,272,343),h.MILK,15)
+	h.well(Rect2(489,132,339,343),h.MILK,15)
+	if n==0:
+		h.label(h.tx("还没有学习场次","No sessions yet"),218,260,17,h.INK,245,true,true)
+		h.label(h.tx("开始学习后自动记录","Start focusing to log a session"),218,293,14,h.SOFT,245,true)
+		h.label(h.tx("旧记录保留在「按日期」","Find past records under Calendar"),496,270,15,h.GREEN,322,true,true)
+		return
+	chosen=clampi(chosen,0,n-1)
+	var page:=floori(chosen/float(SLOTS))
+	for i in mini(SLOTS,n-page*SLOTS):
+		var index:=page*SLOTS+i
+		var row:=_entry(d,index)
+		var y:=146+i*55
+		var id:="history_pick_"+str(index)
+		var rect:=Rect2(218,y,246,50)
+		if index==chosen or h.hover==id:h.keycap(rect,h.MINT if index==chosen else h.WHITE,false,10)
+		h.action(id,rect)
+		var until:String=Book.stamp_text(row.end, int(row.start)/86400!=int(row.end)/86400) if row.has("end") else h.tx("进行中","Live")
+		var start:=Time.get_datetime_string_from_unix_time(int(row.start),true).left(16)
+		h.label(start+" – "+until,228,y+14,13,h.INK,226,false,true)
+		h.label(Book.clock(row.total)+h.tx("   ·   %d 个番茄","   ·   %d rounds")%row.rounds,228,y+35,14,h.GREEN,224)
+	if page>0:h.btn("history_run_newer",Rect2(222,430,36,30),"",h.WHITE,h.INK,"left")
+	h.label("%d / %d"%[page+1,ceili(float(n)/SLOTS)],262,445,14,h.INK,160,true,true)
+	if (page+1)*SLOTS<n:h.btn("history_run_older",Rect2(424,430,36,30),"",h.WHITE,h.INK,"right")
+	var selected:=_entry(d,chosen)
+	h.label(h.tx("本次已学","Studied"),509,161,14,h.GREEN,105,false,true)
+	h.label(Book.clock(selected.total),628,161,23,h.INK,178,true,true)
+	h.rule(507,187,300)
+	for i in 4:
+		h.label(h.local([["开始","Start"],["专注","Focus"],["暂停","Pause"],["休息","Break"]][i]),500+79*i,209,13,h.SOFT,78,true,true)
+	var parts:Array=selected.parts
+	var pages:=ceili(float(parts.size())/SLOTS)
+	part_page=clampi(part_page,0,pages-1)
+	for i in mini(SLOTS,parts.size()-part_page*SLOTS):
+		var part:Dictionary=parts[i+part_page*SLOTS]
+		var texts:=[Book.stamp_text(part.at),Book.clock(part.work),Book.clock(part.pause),Book.clock(part.rest)]
+		for j in 4:
+			h.label(texts[j],500+j*79,240+34*i,14,h.GREEN if j==1 else h.INK,78,true,j==1)
+	h.rule(507,398,300)
+	if part_page>0:h.btn("history_part_prev",Rect2(508,426,36,30),"",h.WHITE,h.INK,"left")
+	if part_page+1<pages:h.btn("history_part_next",Rect2(770,426,36,30),"",h.WHITE,h.INK,"right")
+	h.label(h.tx("%d 段专注   ·   %d 奶币","%d intervals   ·   %d coins")%[parts.size(),selected.coins],548,441,14,h.GREEN,218,true,true)
+
 func draw(h):
 	var month:=date.left(7)
 	var index:=months.find(month)
 	h.label(h.tx("全部记录","Focus history"),206,99,20,h.INK,160,false,true)
-	h.label(h.tx("累计完成 %d 轮","%d sessions finished")%h.d.rounds,375,100,14,h.SOFT,201)
-	h.btn("history_today",Rect2(622,81,78,35),h.tx("今天","Today"),h.WHITE)
+	h.btn("history_runs",Rect2(363,81,108,35),h.tx("按场次","Sessions"),h.SUN if by_run else h.WHITE)
+	h.btn("history_calendar",Rect2(481,81,108,35),h.tx("按日期","Calendar"),h.WHITE if by_run else h.SUN)
+	if not by_run:h.btn("history_today",Rect2(622,81,78,35),h.tx("今天","Today"),h.WHITE)
 	h.btn("history_back",Rect2(712,81,116,35),h.tx("返回计时","Back to timer"),h.MINT,h.GREEN)
+	if by_run:
+		_runs(h)
+		return
 	h.well(Rect2(205,132,357,343),h.MILK,15)
 	if index>0:h.btn("history_prev",Rect2(222,146,39,31),"",h.WHITE,h.INK,"left")
 	if index+1<months.size():h.btn("history_next",Rect2(506,146,39,31),"",h.WHITE,h.INK,"right")

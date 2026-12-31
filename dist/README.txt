@@ -1,5 +1,5 @@
 Milkyfrog   /   Please Don't Photocopy Milkyfrog
-Windows x64, version 1.11.0
+Windows x64, version 1.12.0
 
 Extract the entire archive and open Milkyfrog.exe. Keep MilkyDesk.exe beside it for click-through in empty areas, the system tray and the startup shortcut. No installation or internet connection is needed. Choose EN at the bottom of the sidebar for English.
 
@@ -83,9 +83,13 @@ Choose Shop → Scenes → Playground to play full screen with the pets currentl
 
 Press B or move to the top edge and click Furniture. Drag an owned piece out of the shelf, or select it and click a spot. You can place up to eight pieces, including repeats. Right-click a thumbnail to put one away. Hold Shift to drag furniture behind a pet. The playground remembers its own layout. Esc or right-click cancels placement, closes the shelf or returns to your desktop.
 
-While timing, click the tomato on the dock to pause or resume. Click the time to open Focus. The large tomato also pauses and resumes the timer.
+Right-click the widget to start studying. Click the tomato to pause or resume, or the digits for quick controls. Flexible mode keeps counting after the bell. Take a break or jump straight to the next round. When your break ends, the clock waits for you. Locking Windows or putting it to sleep pauses the timer. Resume manually when you return.
 
-Focus defaults to 25 minutes of work, a 5-minute break and a 15-minute break every fourth session. Every five accumulated minutes of focus earn 2 coins and advance breeding by one minute. If breeding is paused, the extra time is saved until you resume. Choose automatic cycles or count up after focus. The clock disappears from the dock when the timer stops.
+Choose End session to see your focused time across rounds, including overtime and excluding breaks and pauses. Undo an accidental stop on the summary card. Choose All records > Sessions for a breakdown. A session can span midnight. Older records are still available under Calendar.
+
+Family shows how long each species has kept you company since this update. Multiple pets of the same species count once. Other windows and hiding the widget do not stop the counter. Minimizing, hiding the game in the tray, locking the screen and quitting do.
+
+Focus defaults to 25 minutes of work, a 5-minute break and a 15-minute break every fourth session. Every five accumulated minutes of focus earn 2 coins and advance breeding by one minute. If breeding is paused, the extra time is saved until you resume. Auto-cycle and Countdown are also available. The clock disappears from the dock when the timer stops.
 
 Choose All records in Focus to browse your calendar. Arrows skip months without records. Select a marked day for session start times and focused durations. Breaks and pauses do not count. Older saves only have daily totals for the dates they retained.
 

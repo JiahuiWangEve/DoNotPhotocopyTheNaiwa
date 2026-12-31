@@ -37,10 +37,13 @@ static func family(h,area:Rect2) -> void:
 	h.art(h.atlas.pets[id],Rect2(x,mid-portrait*.5,portrait,portrait))
 	var name_x:=x+portrait+12
 	var span:=w-portrait-12
-	_bio(h,h.model.bio(id),name_x,mid-23,span)
+	_bio(h,h.model.bio(id),name_x,mid-32,span)
 	var met:String=h.d.seen[id]
-	h.label(h.tx("初见  %s","Met  %s")%("—" if met.is_empty() else met),name_x,mid+18,14,h.SOFT,span)
-	h.label(h.tx("互动  %d 次","Taps  %d")%h.d.touches[id],name_x,mid+43,14,h.SOFT,span)
+	h.label(h.tx("初见  %s","Met  %s")%("—" if met.is_empty() else met),name_x,mid+5,14,h.SOFT,span)
+	h.label(h.tx("互动  %d 次","Taps  %d")%h.d.touches[id],name_x,mid+26,14,h.SOFT,span)
+	var elapsed:=floori(h.d.companions.get(str(id),0.))
+	var duration:String=h.tx("%d 小时 %02d 分","%dh %02dm")%[elapsed/3600,elapsed/60%60] if elapsed>=3600 else h.tx("%d 分 %02d 秒","%dm %02ds")%[elapsed/60,elapsed%60]
+	h.label(h.tx("陪伴  ","Together  ")+duration,name_x,mid+47,14,h.SOFT,span)
 	var clue:String=h.model.hint(id)
 	if not reward and id not in h.model.STARTERS:clue=h.tx("繁育配方   ","Parents   ")+clue
 	h.label(clue,x,y+height*.49,15,h.GREEN,w,true,true)

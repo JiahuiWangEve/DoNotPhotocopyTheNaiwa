@@ -83,6 +83,9 @@ func _ready():
 	stage=_make_stage()
 	model.printed.connect(_printed)
 	model.phase_changed.connect(_phase_changed)
+	if d.phase in ["extra","ready"] and not dock_hidden():
+		quick.opened=true
+		_clear_timer_cards()
 	if not testing:
 		DirAccess.make_dir_recursive_absolute(profile_dir.path_join("album"))
 		_desktop()
@@ -185,6 +188,8 @@ func _startup_clicked(update_path:bool):
 func _desktop():
 	if OS.get_name()!="Windows" or DisplayServer.get_name()=="headless": return
 	if not FileAccess.file_exists(helper): return
+	_remove("desk.visibility")
+	_remove("study.pause")
 	_remove("hide.req")
 	_remove("show.req")
 	_remove("desk.cmd")
@@ -590,13 +595,54 @@ func _change_cast(id:int,adding:bool,trait_id:=-1):
 		_remove_slot(slot)
 	_sync_cast()
 
+# Rebuild a short set of species only when the cast changes. Account whole
+# intervals, not each sprite or each frame. No per-pet timestamps on disk.
+var _company_ids:Array=[]
+var _company_elapsed:=0.
+var _away:=false
+
+func _credit_company():
+	if _company_elapsed<=0.:return
+	for key in _company_ids:
+		d.companions[key]=float(d.companions.get(key,0.))+_company_elapsed
+	_company_elapsed=0.
+
+func _count_company(seconds:float,hidden:bool):
+	if hidden or _away or seconds>10.:
+		_credit_company()
+		return
+	_company_elapsed+=seconds
+	if _company_elapsed>=1.:_credit_company()
+
+func _check_presence(elapsed:float):
+	if testing:return
+	var interrupt:=false
+	if tray_pid>0 and (refresh_time<=0. or elapsed>2.):
+		_away=FileAccess.file_exists(profile+"desk.visibility") and FileAccess.get_file_as_string(profile+"desk.visibility")!="0"
+		if FileAccess.file_exists(profile+"study.pause"):
+			interrupt=FileAccess.get_file_as_string(profile+"study.pause")==handle
+			_remove("study.pause")
+	if interrupt and d.phase not in ["idle","ready"] and not d.paused:
+		d.paused=true
+		quick.interrupted=true
+		quick.opened=true
+		quick.summary=false
+		save_time=31.
+		queue_redraw()
+
 func _sync_cast():
 	trait_target=-1
 	while cfg.cast.size()>model.MAX_ROAM_CAST: cfg.cast.pop_back()
 	if cfg.cast.is_empty(): cfg.cast.append(0)
 	_align_traits()
 	var cap:=scene_limit(-1) if playground else int(cfg.limit)
-	stage.sync_cast(cfg.cast.slice(0,cap),cfg.playground_layout.placed if playground else d.placed,cfg.cast_traits.slice(0,cap))
+	_credit_company()
+	_company_ids.clear()
+	var current:Array=cfg.cast.slice(0,cap)
+	for member in current:
+		var key:=str(member)
+		if not _company_ids.has(key):_company_ids.append(key)
+	stage.sync_cast(current,cfg.playground_layout.placed if playground else d.placed,cfg.cast_traits.slice(0,cap))
 
 func _save_layout():
 	if not testing and not shutting_down: model.save()
@@ -650,8 +696,55 @@ func _printed(id:int,fresh:bool):
 	_stats()
 	if not testing: model.save()
 
+func _clear_timer_cards():
+	for item in d.inbox:
+		if item.kind in ["focus","break"]:item.pin=false
+
+func _timer_action(id:String):
+	if not d.focus_owned:return
+	if id in ["watch","quick_menu"]:
+		if quick.opened:quick.close()
+		else:quick.opened=true
+	elif id in ["quick_close","quick_close_done"]:
+		quick.close()
+	elif id in ["quick_details","quick_settings"]:
+		quick.close()
+		_goto(1)
+		if id=="quick_details":
+			history.handle(model,"history_open")
+			history.handle(model,"history_runs")
+	elif id in ["pause","watch_toggle","focus_tomato","quick_pause","quick_toggle"]:
+		if d.phase=="ready":quick.opened=true
+		elif d.phase!="idle":
+			d.paused=not d.paused
+			quick.interrupted=false
+	elif id.begins_with("pace"):
+		d.auto_next=id=="pace1"
+		d.overtime=id=="pace0"
+	else:
+		quick.close()
+		match id:
+			"start","quick_start":model.start_focus()
+			"break","quick_break":model.start_break()
+			"skip":model.skip_timer()
+			"stop","quick_end":
+				model.stop_timer()
+				if not model.study_book.undo.is_empty():quick.show_result(d)
+			"quick_undo":model.study_book.resume(d)
+	_clear_timer_cards()
+	hits.clear()
+	_configure()
+	if not testing:model.save()
+	queue_redraw()
+
 func _phase_changed(_old:String):
 	if not cfg.mute:chimes.play_cue("done")
+	if not dock_hidden():
+		_clear_timer_cards()
+		quick.close()
+		if d.phase=="idle" and _old=="focus":quick.show_result(d)
+		else:quick.opened=true
+		hits.clear()
 	queue_redraw()
 
 func _legacy_view(kind:String,story_id:int=-1) -> bool:
@@ -710,6 +803,7 @@ func toast(s:String,t:=3.5):
 	queue_redraw()
 
 func _goto(i:int):
+	quick.close()
 	history.opened=false
 	_stop_replay()
 	if i!=page:settings_more=false
@@ -892,10 +986,12 @@ func _process(delta):
 	var now:=Time.get_ticks_msec()
 	var elapsed:=clampf((now-clock_ms)*0.001,0,28800)
 	clock_ms=now
+	refresh_time-=delta
+	_check_presence(elapsed)
+	if not testing:_count_company(elapsed,minimized)
 	# Don't multiply a large catch-up interval after Windows resumes from sleep.
 	if not testing: model.tick(elapsed, elapsed < 10.0)
 	if not minimized:_configure()
-	refresh_time-=delta
 	save_time+=elapsed
 	note_time-=delta
 	if not minimized and reward_notice and note_time<=0 and not dock_hidden() and d.phase not in ["focus","extra"] and not reset_pending and trait_target<0:
@@ -974,6 +1070,10 @@ func _update_pointer(pos:=Vector2.INF):
 	if through:stage._hover=null
 
 func _hit(pos:Vector2)->String:
+	if quick.opened and _card_rect().has_point(pos):
+		for key in hits:
+			if key.begins_with("quick_") and hits[key].has_point(pos):return key
+		return ""
 	if not playground and not _modal():
 		if show_panel and windows.panel.grow(2.).has_point(pos):
 			var corner:=windows.corner(pos,true)
@@ -1098,9 +1198,14 @@ func _input(e):
 			elif e.button_index==MOUSE_BUTTON_LEFT:_activate(_hit(e.position))
 		get_viewport().set_input_as_handled()
 		return
+	if quick.opened and e is InputEventKey and e.pressed and e.keycode==KEY_ESCAPE:
+		_timer_action("quick_close")
+		return
 	if e is InputEventKey and e.pressed and not e.echo:
 		if show_panel and page==1 and history.opened and e.keycode in [KEY_LEFT,KEY_PAGEUP,KEY_RIGHT,KEY_PAGEDOWN]:
-			_activate("history_prev" if e.keycode in [KEY_LEFT,KEY_PAGEUP] else "history_next")
+			var left:bool=e.keycode in [KEY_LEFT,KEY_PAGEUP]
+			if history.by_run:_activate("history_run_newer" if left else "history_run_older")
+			else:_activate("history_prev" if left else "history_next")
 			get_viewport().set_input_as_handled()
 			return
 		if show_panel and page==4 and e.keycode in [KEY_LEFT,KEY_PAGEUP,KEY_RIGHT,KEY_PAGEDOWN]:
@@ -1124,6 +1229,19 @@ func _input(e):
 		if e.keycode==KEY_F8: _toggle()
 		return
 	if not e is InputEventMouseButton: return
+	if e.pressed and quick.opened and _card_rect().has_point(e.position):
+		var key:=_hit(e.position)
+		if e.button_index==MOUSE_BUTTON_RIGHT:_timer_action("quick_close")
+		elif e.button_index==MOUSE_BUTTON_LEFT and key.begins_with("quick_"):_timer_action(key)
+		get_viewport().set_input_as_handled()
+		return
+	if e.pressed and not dock_hidden() and d.focus_owned and dock_rect().has_point(e.position) and not (show_panel and windows.panel.has_point(e.position)) and e.button_index==MOUSE_BUTTON_RIGHT:
+		_timer_action("quick_menu")
+		get_viewport().set_input_as_handled()
+		return
+	if e.pressed and quick.opened and _hit(e.position) not in ["watch","watch_toggle"]:
+		quick.close()
+		queue_redraw()
 	if e.pressed and show_panel and page==3 and shop_tab==Shop.PROPS and e.button_index in [MOUSE_BUTTON_LEFT,MOUSE_BUTTON_RIGHT]:
 		var cell:=_hit(e.position)
 		if cell.begins_with("prop_view"):
@@ -1318,6 +1436,8 @@ func _reset_prompt(open:bool):
 	queue_redraw()
 
 func _reset_save():
+	quick.close()
+	_company_elapsed=0.
 	var result:int=model.reset_progress()
 	if result==model.ResetResult.REFUSED:return
 	if result==model.ResetResult.WRITE_FAILED:
@@ -1395,6 +1515,9 @@ func _activate(id:String,shift:=false):
 		cfg.windows.clear()
 		_layout()
 		_save_layout()
+		return
+	if d.focus_owned and (id.begins_with("quick_") or id.begins_with("pace") or id in ["watch","watch_toggle","focus_tomato","start","pause","break","skip","stop"]):
+		_timer_action(id)
 		return
 	if id.begins_with("history_"):
 		if show_panel and page==1 and d.focus_owned:
@@ -1575,7 +1698,6 @@ func _activate(id:String,shift:=false):
 			"collapse":_fold()
 			"toggle":_toggle()
 			"nursery":_goto(0)
-			"watch":_goto(1)
 			"run": d.auto_print=not d.auto_print
 			"rush":
 				if show_panel and page==0 and model.rush_price()>0:
@@ -1628,15 +1750,6 @@ func _activate(id:String,shift:=false):
 			"pin":
 				if selected in cfg.cast.slice(0,cfg.limit): _change_cast(selected,false)
 				else: _pin(selected)
-			"auto_next","overtime":
-				d[id]=not d[id]
-				if d[id]: d["auto_next" if id=="overtime" else "overtime"]=false
-			"start":model.start_focus()
-			"pause","watch_toggle","focus_tomato":
-				if d.focus_owned and d.phase!="idle":d.paused=not d.paused
-			"break":model.start_break()
-			"skip":model.skip_timer()
-			"stop":model.stop_timer()
 			"shot","shoot":
 				_stop_replay()
 				_take_picture(tx("桌角快照","Desk snapshot"))
@@ -1657,6 +1770,9 @@ func _activate(id:String,shift:=false):
 func _notification(what):
 	if what==NOTIFICATION_WM_CLOSE_REQUEST: _finish()
 	if what==NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+		if quick.opened and not quick.interrupted and not quick.summary and d.phase not in ["extra","ready"]:
+			quick.close()
+			queue_redraw()
 		step_hold=""
 		if drag_window:_end_drag()
 
@@ -1664,6 +1780,7 @@ func _finish():
 	if shutting_down:return
 	shutting_down=true
 	if session_owner:
+		_credit_company()
 		model.save()
 		_remove("session.pid")
 	get_tree().quit()

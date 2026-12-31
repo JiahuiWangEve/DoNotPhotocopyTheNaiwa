@@ -81,6 +81,7 @@ func _init() -> void:
 	d.focus_min = 1
 	d.short_min = 1
 	d.long_min = 2
+	d.overtime=false # Standard countdown
 	m.start_focus()
 	m.tick(30)
 	d.paused = true
@@ -98,6 +99,7 @@ func _init() -> void:
 	m.skip_timer()
 	m.skip_timer()
 	check(d.phase == "short" and d.rounds == 4, "skip without reward")
+	d.auto_next=false
 	d.overtime = true
 	m.start_focus()
 	m.tick(125.25)
@@ -402,6 +404,7 @@ func _test_focus_credit() -> void:
 	check(d.focus_credit==20.,"skip awards only elapsed time")
 	d.auto_print=false
 	d.auto_next=false
+	d.overtime=false
 	d.focus_min=25
 	m.start_focus()
 	m.tick(1500.)
@@ -842,6 +845,7 @@ func _test_debug_speed() -> void:
 	check(not m.debug_enabled and not m.data.has("debug_rate"), "restart clears speed switch")
 	m.debug_enabled = true
 	m.debug_rate = 600
+	m.data.overtime=false
 	m.data.focus_min = 1
 	m.unlock("focus")
 	m.start_focus()
@@ -865,6 +869,7 @@ func _test_focus_history():
 	m._advance(50.,false,midnight+180.)
 	check(d.days["2024-02-29"]==30. and d.days["2024-03-01"]==60.,"split at local midnight without paused time")
 	check(d.phase=="extra" and d.focus_sessions["2024-03-01"]==[[0,60.]],"overtime continues the same row")
+	check(d.study.total==90. and d.study.parts.size()==1 and d.study.parts[0].pause==120.,"midnight stays one interval")
 	m.start_break()
 	m._advance(10.,false,midnight+190.)
 	m.start_focus()
@@ -874,6 +879,8 @@ func _test_focus_history():
 	copy._advance(100.,true,midnight+300.)
 	var stored:Dictionary=copy.data
 	check(stored.focus_sessions["2024-03-01"]==[[0,60.],[190,60.]],"offline completion resumes the recorded session once")
+	check(stored.study.total==150. and stored.study.parts.size()==2 and stored.study.parts[0].rest==10.,"restored session respects earlier breaks")
+	check(stored.phase=="extra" and stored.remaining==0.,"no offline overtime")
 	check(stored.days["2024-03-01"]==120. and stored.days["2021-03-15"]==3630.,"legacy days coexist with new details")
 	var h:=preload("res://scripts/focus_history.gd").new()
 	h.handle(copy,"history_open")
@@ -886,6 +893,7 @@ func _test_focus_history():
 	var path:=ProjectSettings.globalize_path("res://tests/milkyfrog-days-%s.tmp"%OS.get_process_id())
 	copy.stop_timer()
 	copy._path=path
+	check(stored.studies.size()==1 and stored.studies.front().total==150.,"archive one session across dates")
 	check(copy.save(),"save long focus archive")
 	var loaded:=Model.new()
 	loaded.setup(path)
@@ -893,7 +901,7 @@ func _test_focus_history():
 	loaded.debug_enabled=true
 	loaded._path=""
 	loaded.reset_progress()
-	check(loaded.data.days.is_empty() and loaded.data.focus_sessions.is_empty(),"reset clears both aggregates and sessions")
+	check(loaded.data.days.is_empty() and loaded.data.focus_sessions.is_empty() and loaded.data.studies.is_empty() and loaded.data.study.is_empty(),"reset clears aggregates and sessions")
 	DirAccess.remove_absolute(path)
 
 func _test_save() -> void:

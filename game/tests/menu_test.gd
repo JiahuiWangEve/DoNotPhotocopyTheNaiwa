@@ -222,6 +222,10 @@ func _run() -> void:
 			var actual:Vector2=game.stage.scale*Vector2(game.desk_width,game.stage._height)
 			_check(Vector2(expected).distance_to(actual)<=1.01,"stage size after layout change")
 			await _click("watch")
+			_check(game.quick.opened and not game.show_panel,"time opens quick controls")
+			await _click("quick_close")
+			game._goto(1)
+			await _settle()
 			var opened:=_spot()
 			_check(game.show_panel and game.page==1 and not game.d.paused,"time opens focus without toggling")
 			if mode==3:
