@@ -1,0 +1,14 @@
+extends RefCounted
+# Only the verification key is distributed to players.
+const PUBLIC := """-----BEGIN PUBLIC KEY-----
+MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAwH7Rt2HoM2OoWxFdOQuG
+6Bzqiqo/BQu580h1QZkkVQMdjgIM3wjFYnDcy6Dw550CMcX7MEjpk6ufpIcvwMzQ
+Z6Gs550fx8dMMgw0XqseDCx1xZpD62KXQYEtjWLpLPJ4eUcU/6xkiblNJuDCIWTe
+K9blIl058dOskuLGCbRUWcYM6GP/zQKQ9ViQLGt0XOe5YYWVNmU9jKbovLMp3lJy
+NiQEgShQ+QWPzwc2ruY66Pgo+1XUN5ITIaunOC+pDYRS/A3Rl5mC0umVzpzwTJi8
+LpN/usYupmyYgC6x+kh2USPKLMxwWtawYdgOJoUP56kSs26+wzFSW1CL4uJrd1wr
+QzRCAQPz3j8Zj0wifbK5ycqZNTx+Ci0e8fRg0KtOR8LL9+3Eat8vaNyPsBrG/q+w
+Owy0vxQMG7O1C02VKkR+vnM8cuErrKKrj2JscRXivMMs+CBQ4QJcHObqEQ0FLuHx
+T6gCsdkL9IvyMxVJrYI23btrmH0qpJ64k1h3nPqUhyGJAgMBAAE=
+-----END PUBLIC KEY-----
+"""

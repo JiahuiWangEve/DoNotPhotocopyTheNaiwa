@@ -1,5 +1,5 @@
 Milkyfrog   /   Please Don't Photocopy Milkyfrog
-Windows x64, version 1.10.1
+Windows x64, version 1.10.2
 
 Extract the entire archive and open Milkyfrog.exe. Keep MilkyDesk.exe beside it for click-through in empty areas, the system tray and the startup shortcut. No installation or internet connection is needed. Choose EN at the bottom of the sidebar for English.
 
@@ -23,7 +23,7 @@ Windows, tips and messages
 
 Drag the title bar to move the panel. Double-click the title bar or click the square in the upper right to maximize or restore it. Drag inside any rounded corner to resize the panel proportionally. Esc takes you back one step at a time, restores a maximized panel, then folds it.
 
-Drag the four dots at the top of the widget to move it on its own. Drag any corner to resize it proportionally. In Corner and Horizontal walk, hold Shift while dragging the dots to move the whole row of pets. The panel, widget and pets each keep their own size.
+Drag the four dots to move the row in Corner. Keep dragging past the left or right edge to dock the widget on that side. In Horizontal walk, drag up or down to move the row and left or right to switch sides. In Full desktop roam, move the widget freely. Drag any corner to resize it proportionally. Each scene remembers its own position and widget size.
 
 Click the question mark beside a page title or press F1 with the panel open to get tips for that page. Click your coins to see how to earn more. The Handbook in the sidebar lists all topics. Use the mouse wheel or left and right arrow keys to turn pages.
 
@@ -69,9 +69,9 @@ Behind apps keeps pets under other windows. Press Win+D to show your desktop. Do
 
 Start at login is off by default. Turning it on creates Milkyfrog.lnk in your Windows account's Startup folder. If you move the game folder, launch the game from its new location and choose Update path. Turn the option off to remove the shortcut.
 
-Milkyfrog checks GitHub Releases in the background each time it starts. If a newer version is available, you can read the release notes and decide whether to update now or later. The download starts only after you confirm. If the check fails, you can keep playing. Choose Settings → Check for updates to check again.
+Milkyfrog checks Gitee and GitHub releases on startup. Review the notes and choose whether to update now or later. Downloads start only after you confirm. You can keep playing if a check fails. Choose Settings → Check for updates to try again.
 
-Keep the game in a writable folder. If the download stalls or fails, the game tries a mirror. It checks the file size and SHA-256 against GitHub's records before saving and restarting. If the update fails, check the message in Settings and choose Retry update.
+Keep the game in a writable folder. Milkyfrog compares available download speeds. Retry an interrupted download to resume where supported. You can also use Settings → More settings → Import ZIP to select a newer signed package offline. After verification and confirmation, the game saves and restarts.
 
 Focus, Album and Playground
 

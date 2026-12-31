@@ -1166,6 +1166,8 @@ func _prepare_release_notes():
 	release_lines.clear()
 	release_info=updater.offer.duplicate()
 	var notes:String=release_info.get("notes","")
+	if release_info.has("local"):
+		notes=tx("本地更新包已通过签名验证。\n确认后会保存进度、安装新版并重新启动。","Local package signature verified.\nConfirm to save, install and restart.")+"\n\n"+str(release_info.local).get_file()
 	if notes.is_empty():
 		notes=tx("这个版本还没有更新公告。","No release notes were provided for this version.")
 	var paragraph:=TextParagraph.new()
@@ -1211,7 +1213,12 @@ func _update_hint()->String:
 		"available":return tx("有新版本","Update available")
 		"latest":return tx("已是最新版本","Up to date")
 		"updated":return tx("更新成功","Update installed")
-		"network":return tx("更新失败 · 连接中断","Connection failed")
+		"network":return tx("无法获取版本","Version check failed")
+		"timeout":return tx("版本检查超时","Check timed out")
+		"limit":return tx("版本请求受限","Rate limited")
+		"download":return tx("下载中断 · 可重试","Download interrupted")
+		"signature":return tx("签名无效或缺失","Unverified ZIP")
+		"old":return tx("请选择更新的版本","Choose a newer ZIP")
 		"slow":return tx("更新失败 · 下载过慢","Download too slow")
 		"disk":return tx("更新失败 · 检查空间和权限","Check space and access")
 		"invalid":return tx("更新包校验失败","Verification failed")
@@ -1227,6 +1234,12 @@ func _update_failed()->bool:
 func _options():
 	if settings_more:_advanced_options()
 	else:_basic_options()
+	if updater._state.is_empty() and (settings_more or _update_failed()):
+		var y:=244 if settings_more else 194
+		var x:=205 if settings_more else 677
+		btn("import_zip",Rect2(x,y,154,32),tx("导入更新包","Import ZIP"),MINT,INK,"",14)
+		btn("gitee_page",Rect2(x+166 if settings_more else x,y if settings_more else y+42,154,32),tx("Gitee 下载","Gitee releases"),WHITE,INK,"",14)
+		btn("github_page",Rect2(x+332 if settings_more else x,y if settings_more else y+84,154,32),tx("GitHub 下载","GitHub releases"),WHITE,INK,"",14)
 	var caption:=tx("检查更新","Check for updates")
 	if not updater._state.is_empty():caption=updater.label_text(d.lang=="en")
 	elif update_status=="available":caption=tx("查看更新","View update")
@@ -1280,7 +1293,7 @@ func _advanced_options():
 	tickbox("mute",532,157,cfg.mute,tx("静音","Mute"),279)
 	if d.focus_owned:tickbox("quiet",212,215,cfg.quiet,tx("专注时安静陪伴","Quiet while focusing"),285)
 	btn("restore_windows",Rect2(535,195,277,38),tx("恢复默认窗口布局","Restore window layout"),MINT)
-	rule(206,267,622)
+	rule(206,284,622)
 	well(Rect2(205,291,625,119),MINT if model.debug_enabled else MILK,14)
 	tickbox("debug",221,323,model.debug_enabled,tx("调试加速  ·  F6","Debug speed  ·  F6"),246)
 	for i in model.DEBUG_RATES.size():

@@ -96,7 +96,7 @@ func _window_controls(area:Rect2i):
 	for large in [true,false]:
 		for i in Windows.CORNERS.size():
 			var tag:="%s %s corner %d"%[area,"panel" if large else "dock",i]
-			var cfg:={"space":1,"scale":100,"windows":{"panel":[.5,.5],"size":[864,506],"dock":[.5,.5],"zoom":1.}}
+			var cfg:={"space":3,"scale":100,"windows":{"panel":[.5,.5],"size":[864,506],"dock":[.5,.5],"zoom":1.}}
 			var w:=Windows.new()
 			w.arrange(cfg,size,band,false)
 			var before:=w.panel if large else w.dock
@@ -126,30 +126,78 @@ func _window_controls(area:Rect2i):
 				check((bounded.end-bounded.size*c).distance_to(fixed)<.01 and Rect2(Vector2.ZERO,size).grow(.01).encloses(bounded),tag+" bounds keep opposite point")
 				check(is_equal_approx(bounded.size.aspect(),before.size.aspect()),tag+" ratio at both limits")
 			w.finish(cfg)
-	var cfg:={"space":1,"x":1.,"y":1.,"scale":100}
+	var cfg:={"space":1,"x":1.,"y":1.,"scale":100,"windows":{"dock":[.4,.4],"zoom":1.}}
 	var w:=Windows.new()
 	w.arrange(cfg,size,band,false)
 	var dock:=w.dock
 	var panel:=w.panel
+	check(not w.dock_left and dock.end.x==band.end.x-7.,"old floating position ignored in strips")
 	w.begin("dock",dock.get_center())
 	w.move(dock.get_center()-Vector2(80,61))
 	w.finish(cfg)
-	check(w.panel==panel and w.strip==band and w.dock.position==dock.position-Vector2(80,61),"drag widget alone")
+	check(w.panel==panel and w.strip.position==band.position-Vector2(80,61) and w.dock.position==dock.position-Vector2(80,61),"drag complete corner")
 	dock=w.dock
 	w.begin("panel",panel.position)
 	w.move(panel.position-Vector2(60,0))
 	w.finish(cfg)
-	check(w.dock==dock and w.strip==band and w.panel.position.x==panel.position.x-60,"drag panel alone")
+	check(w.dock==dock and w.strip.position==band.position-Vector2(80,61) and w.panel.position.x==panel.position.x-60,"drag panel alone")
 	panel=w.panel
 	w.maximize()
 	w.maximize()
 	check(w.panel==panel and w.dock==dock,"restore a moved panel")
-	w.begin("band",dock.position)
-	w.move(dock.position-Vector2(60,50))
+	w.begin("dock",dock.get_center())
+	var edge:=dock.get_center()-Vector2(w.strip.position.x,50)
+	w.move(edge)
+	check(not w.dock_left and w.strip.position.x==0.,"touching boundary alone does not flip")
+	w.move(edge-Vector2(35,0))
+	w.move(edge-Vector2(36,0))
 	w.finish(cfg)
-	var pos:=Game._anchored_position(area,Vector2i(band.size),Vector2(cfg.x,cfg.y))
-	check(w.strip.position==band.position-Vector2(60,50) and Vector2(pos-area.position)==w.strip.position,"Shift-drag moves the saved strip")
-	check(w.panel==panel and w.dock==dock and cfg.scale==100,"Shift-drag keeps independent controls")
+	var pos:=Game._anchored_position(area,Vector2i(band.size),w.strip_anchor(cfg))
+	check(w.dock_left and w.dock.position.x==7. and w.cast_origin().x>w.dock.end.x and Vector2(pos-area.position)==w.strip.position,"corner persists left with space for widget")
+	check(w.panel==panel and cfg.scale==100,"strip keeps independent controls")
+	var corner:=w.strip
+	cfg.space=0
+	var walk:=Rect2(0,size.y-200,size.x,200)
+	w.arrange(cfg,size,walk,false)
+	check(not w.dock_left and w.strip_anchor(cfg)==Vector2.ONE,"independent walk starts right")
+	w.begin("dock",w.dock.get_center())
+	w.move(w.anchor-Vector2(9,90))
+	check(not w.dock_left and w.strip.position.y==walk.position.y-90,"vertical drag tolerates horizontal drift")
+	w.move(w.anchor-Vector2(150,90))
+	w.finish(cfg)
+	check(w.dock_left and w.strip.position.x==0. and w.strip.size.x==size.x,"horizontal switch")
+	var walking:=w.strip
+	w.set_timer(true)
+	check(w.dock_left and w.strip==walking and w.dock.end.x<w.cast_origin().x,"timer stays attached")
+	cfg.space=3
+	w.arrange(cfg,size,Rect2(Vector2.ZERO,size),false)
+	check(w.dock.position.is_equal_approx((size-w.dock.size)*.4),"previous free position restored")
+	w.begin("dock",w.dock.get_center())
+	w.move(w.anchor+Vector2(55,-45))
+	w.finish(cfg)
+	var free:=w.dock
+	check(w.cast_origin()==Vector2.ZERO and w.strip.size==size and w.gutter()==0.,"free move leaves full desktop alone")
+	cfg.windows=JSON.parse_string(JSON.stringify(cfg.windows))
+	for mode in [0,1]:
+		cfg.space=mode
+		var saved:=walking if mode==0 else corner
+		var origin:=Game._anchored_position(area,Vector2i(saved.size),w.strip_anchor(cfg))
+		w.arrange(cfg,size,Rect2(Vector2(origin-area.position),saved.size),false)
+		check(w.strip==saved and w.dock_left,"saved side and lane restored "+str(mode))
+		for i in 4:
+			var c:Vector2=Windows.CORNERS[i]
+			var handle:=w.dock.position+w.dock.size*c
+			w.begin("dock"+str(i),handle)
+			w.move(handle+(2.*c-Vector2.ONE)*10.)
+			w.finish(cfg)
+			check(w.dock_left and w.strip==saved and w.dock.end.x<w.cast_origin().x,"corner grip stays attached")
+		w.begin("dock",w.dock.get_center())
+		w.move(w.anchor+Vector2(size.x-saved.size.x+60.,0))
+		w.finish(cfg)
+		check(not w.dock_left and w.dock.end.x<=size.x and w.cast_origin()==w.strip.position,"switch back to right")
+	cfg.space=3
+	w.arrange(cfg,size,Rect2(Vector2.ZERO,size),false)
+	check(w.dock.is_equal_approx(free),"free position and size survive other scene drags")
 
 func _monitor_change():
 	var w:=Windows.new()

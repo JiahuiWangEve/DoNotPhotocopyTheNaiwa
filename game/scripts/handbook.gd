@@ -84,7 +84,7 @@ const LESSONS := {
 		["frog + tomato","挂件上能点哪里？","What can I click?","头像看繁育，时间看专注","Portrait • Time",
 		"点圆形进度打开繁育室。点小番茄暂停或继续，点时间打开番茄钟。菜单键展开大面板，点信封找回先前的消息。","The progress ring opens the Nursery. Click the tomato to pause or resume, or the time to open Focus. The menu opens the big panel. The envelope shows past messages."],
 		["small > frog","摆到顺手的位置","Make it fit","拖顶部四点移动，拉四角缩放","Move at the top • Resize at corners",
-		"拖顶部四点移动挂件，拖任意一角等比缩放。桌角模式和横向散步时，按住 Shift 拖顶部四点能移动整排角色。","Drag the four dots to move the widget. Drag any corner to resize it proportionally. In Corner and Horizontal walk, hold Shift and drag the dots to move the whole row of pets."]],
+		"桌角拖四点移动整排，到屏幕边缘继续拖可换边。横向散步时，上下拖调高度，左右拖换边。全桌面放养可自由移动挂件。","In Corner, move the row and drag past an edge to switch sides. In Horizontal walk, drag up or down to move the row, left or right to switch sides. In Full desktop roam, move the widget freely."]],
 	"panel":[
 		["panel","把窗口摆舒服","Make the panel your own","双击标题栏放大或还原","Double-click the title bar",
 		"拖标题栏移动窗口，双击最大化或还原。拖圆角内的斜线等比缩放，对角保持原位。按 F1 看当前页教程，点右上角「收起」折回挂件。","Drag the title bar to move. Double-click to maximize or restore. Drag inside any corner to resize proportionally. Press F1 for page help. Click Fold to hide the panel."]],

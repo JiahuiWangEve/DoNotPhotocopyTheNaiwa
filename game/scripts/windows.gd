@@ -16,6 +16,9 @@ var anchor := Vector2.ZERO
 var strip := Rect2()
 var timer := false
 var prefs:Dictionary
+var layout:Dictionary
+var scene := ""
+var dock_left := false
 var _default_panel := Rect2()
 var _default_dock := Vector2.ZERO
 
@@ -28,6 +31,19 @@ static func _pair(values:Variant,fallback:Vector2)->Vector2:
 func _fit(dim:Vector2,pos:Vector2)->Rect2:
 	return Rect2(pos.clamp(Vector2.ZERO,(area-dim).max(Vector2.ZERO)),dim)
 
+# Read the old shared position until the player moves this particular strip.
+func strip_anchor(cfg:Dictionary)->Vector2:
+	var legacy:=Vector2(cfg.x,cfg.y)
+	if not cfg.get("windows") is Dictionary:return legacy
+	var saved:Variant=cfg.windows.get(str(cfg.space))
+	return _pair(saved.get("position"),legacy) if saved is Dictionary else legacy
+
+func gutter()->float:
+	return 0. if scene=="3" else 106.*dock_zoom
+
+func cast_origin()->Vector2:
+	return strip.position+Vector2(gutter() if dock_left else 0.,0.)
+
 static func _scale_for(base:Vector2,room:Vector2)->float:
 	return minf(room.x/base.x,room.y/base.y)
 
@@ -37,6 +53,9 @@ func arrange(cfg:Dictionary,screen:Vector2,band:Rect2,active_timer:bool):
 	timer=active_timer
 	if not cfg.get("windows") is Dictionary:cfg.windows={}
 	prefs=cfg.windows
+	scene=str(int(cfg.space))
+	layout=prefs[scene] if prefs.get(scene) is Dictionary else {}
+	dock_left=scene!="3" and layout.get("left",false)==true
 	maximized=prefs.get("maximized",false)==true
 	var initial:=clampf(minf(screen.x/1500.,screen.y/935.),1.,2.)
 	var zoom:=minf(initial,_scale_for(PANEL,area))
@@ -45,6 +64,7 @@ func arrange(cfg:Dictionary,screen:Vector2,band:Rect2,active_timer:bool):
 	if not above:_default_dock.y=maxf(_default_dock.y,band.position.y+146.*initial)
 	_restore_dock(initial)
 	var pos:=Vector2(band.end.x-PANEL.x*zoom,band.position.y-PANEL.y*zoom if above else band.end.y)
+	if dock_left:pos.x=band.position.x
 	if int(cfg.space)==3:pos.y=area.y-200.*initial-zoom*PANEL.y
 	# Keep the toolbar reachable when it expands from the ring to a timer.
 	var size:=PANEL*zoom
@@ -70,18 +90,27 @@ func _restore_panel():
 	panel=_fit(dim,at)
 
 func _restore_dock(initial:float):
-	var z:Variant=prefs.get("zoom",initial)
+	var z:Variant=layout.get("zoom",prefs.get("zoom",initial))
 	dock_zoom=clampf(z if z is float or z is int else initial,.76,minf(4.,minf(area.x/92.,area.y/136.)))
+	if scene!="3":
+		_attach()
+		return
 	var dim:=Vector2(92,136 if timer else 104)*dock_zoom
 	var at:=_default_dock-dim
-	if prefs.has("dock"):
+	if layout.has("position") or prefs.has("dock"):
 		# Grow above the bottom edge, unless the dock sits at the top.
 		var idle:=Vector2(92,104)*dock_zoom
-		at=(area-idle)*_pair(prefs.dock,Vector2.ONE)-(dim-idle)
+		at=(area-idle)*_pair(layout.get("position",prefs.get("dock")),Vector2.ONE)-(dim-idle)
 	dock=_fit(dim,at)
 
+func _attach():
+	var dim:=Vector2(92,136 if timer else 104)*dock_zoom
+	var pad:=7.*dock_zoom
+	var x:=strip.position.x+pad if dock_left else strip.end.x-pad-dim.x
+	dock=_fit(dim,Vector2(x,strip.end.y-strip.size.y*.06-dim.y))
+
 func set_timer(active:bool):
-	if timer==active or action.begins_with("dock"):return
+	if timer==active or action=="band" or action.begins_with("dock"):return
 	timer=active
 	_restore_dock(dock_zoom)
 
@@ -108,10 +137,10 @@ func corner(pos:Vector2,large:bool)->int:
 	return -1
 
 func begin(id:String,mouse:Vector2):
-	action=id
+	action="band" if id=="dock" and scene!="3" else id
 	anchor=mouse
 	start=dock if id.begins_with("dock") else panel
-	if id=="band":start=strip
+	if action=="band":start=strip
 
 func move(mouse:Vector2):
 	if action.is_empty():return
@@ -125,6 +154,17 @@ func move(mouse:Vector2):
 	var r:=_fit(start.size,start.position+delta)
 	if action=="band":
 		strip=r
+		# Use the pointer's travel beyond the stop, never the snapped widget's
+		# position. Holding the same drag cannot make the dock bounce back.
+		var threshold:=clampf(16.*dock_zoom,12.,32.)
+		if scene=="0":
+			if absf(delta.x)>=threshold and absf(delta.x)>absf(delta.y):
+				dock_left=delta.x<0.
+		elif start.position.x+delta.x<=-threshold:
+			dock_left=true
+		elif start.end.x+delta.x>=area.x+threshold:
+			dock_left=false
+		_attach()
 		return
 	if action not in ["panel","dock"]:
 		var c:Vector2=CORNERS[int(action.right(1))]
@@ -135,11 +175,18 @@ func move(mouse:Vector2):
 		var requested:=start.size+delta*sign_xy
 		var base:=PANEL if large else Vector2(92,136 if timer else 104)
 		var max_zoom:=_scale_for(base,room)
+		if not large and scene!="3":
+			# Attached widgets resize towards the lane, even at a screen edge.
+			max_zoom=_scale_for(Vector2(106,136),area)
 		if not large:max_zoom=minf(4.,max_zoom)
 		var min_zoom:=minf(MIN_PANEL_ZOOM if large else .76,max_zoom)
 		var zoom:=clampf(requested.dot(base)/base.length_squared(),min_zoom,max_zoom)
 		var dim:=base*zoom
-		if not large:dock_zoom=zoom
+		if not large:
+			dock_zoom=zoom
+			if scene!="3":
+				_attach()
+				return
 		r=Rect2(fixed-dim*opposite,dim)
 	if large:panel=r
 	else:dock=r
@@ -150,14 +197,20 @@ func finish(cfg:Dictionary):
 		action=""
 		return
 	if action=="band":
-		var a:=strip.position/(area-strip.size).max(Vector2.ONE)
-		if strip.size.x<area.x:cfg.x=a.x
-		if strip.size.y<area.y:cfg.y=a.y
+		var a:=strip_anchor(cfg)
+		var room:=area-strip.size
+		if room.x>0.:a.x=strip.position.x/room.x
+		if room.y>0.:a.y=strip.position.y/room.y
+		layout.position=[a.x,a.y]
+		layout.left=dock_left
+		prefs[scene]=layout
 	elif action.begins_with("dock"):
-		var dim:=Vector2(92,104)*dock_zoom
-		var a:=(dock.end-dim)/(area-dim).max(Vector2.ONE)
-		prefs.dock=[a.x,a.y]
-		prefs.zoom=dock_zoom
+		if scene=="3":
+			var dim:=Vector2(92,104)*dock_zoom
+			var a:=(dock.end-dim)/(area-dim).max(Vector2.ONE)
+			layout.position=[a.x,a.y]
+		if action!="dock":layout.zoom=dock_zoom
+		prefs[scene]=layout
 		if not prefs.has("panel") and not maximized:
 			var p:=panel.position/(area-panel.size).max(Vector2.ONE)
 			prefs.panel=[p.x,p.y]

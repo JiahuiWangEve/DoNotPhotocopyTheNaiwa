@@ -4,6 +4,9 @@ extends RefCounted
 
 const REPO := "JiahuiWangEve/DoNotPhotocopyTheNaiwa"
 const API := "https://api.github.com/repos/"+REPO+"/releases/latest"
+const GITEE_REPO := "JiaHuiWangEve/DoNotPhotocopyTheNaiwa"
+const GITEE_HOME := "https://gitee.com/"+GITEE_REPO
+const GITEE_API := "https://gitee.com/api/v5/repos/"+GITEE_REPO+"/releases/latest"
 const ASSETS := "https://api.github.com/repos/"+REPO+"/releases/assets/"
 const PACKAGE := "Milkyfrog-Windows-x64.zip"
 const FILES := ["Milkyfrog.exe","MilkyDesk.exe","README.txt","玩法说明.txt","Godot-LICENSES.txt"]
@@ -26,7 +29,7 @@ func label_text(en:bool) -> String:
 		"get":
 			var received:=_request.get_downloaded_bytes() if is_instance_valid(_request) else _transfer.received
 			var pct:=clampi(int(received*100./_size),0,100) if _size>0 else 0
-			return ("Getting %d%%" if en else "下载 %d%%")%pct
+			return ("%s %d%%"%[_transfer.source,pct]) if not _transfer.source.is_empty() else (("Getting %d%%" if en else "下载 %d%%")%pct)
 		"install":return "Verifying…" if en else "校验中…"
 	return "Update game" if en else "一键更新"
 
@@ -34,7 +37,12 @@ func message(result:String,en:bool) -> String:
 	match result:
 		"latest":return "You have the latest version." if en else "当前已是最新版本。"
 		"unsupported":return "Update from the Windows release." if en else "请在解压后的 Windows 正式版中更新。"
-		"network":return "Couldn't reach GitHub. Try again later." if en else "未能连接 GitHub，请稍后重试。"
+		"network":return "Both version services failed." if en else "没能从 GitHub 或 Gitee 获取版本。"
+		"timeout":return "Version check timed out." if en else "版本检查超时，请稍后重试。"
+		"limit":return "Version check was rate limited." if en else "版本接口限制了请求，请稍后再试。"
+		"download":return "Download interrupted. Retry or import a ZIP." if en else "下载中断，可以重试或导入本地更新包。"
+		"signature":return "Invalid or missing package signature." if en else "更新包签名无效，请使用官方签名的 ZIP。"
+		"old":return "Select a newer version." if en else "请选择比当前版本更新的安装包。"
 		"slow":return "Download too slow. Retry in Settings." if en else "下载速度过慢，可以在设置中重试。"
 		"save":return "Could not save. Update cancelled." if en else "存档写入失败，已取消更新。"
 		"invalid":return "Package verification failed. Nothing changed." if en else "新版未通过校验，已保留当前版本。"
@@ -61,7 +69,7 @@ static func _notes(body:Variant) -> String:
 	var lines:=PackedStringArray()
 	for raw in text.split("\n"):
 		var line:=raw.strip_edges()
-		if line in ["","---","***","___"]:continue
+		if line in ["","---","***","___"] or line.begins_with("Milkyfrog-ZIP "):continue
 		if line.begins_with("#"):line=line.lstrip("#").strip_edges()
 		if line.left(2) in ["- ","* ","+ "]:line="• "+line.substr(2).strip_edges()
 		if not line.is_empty():lines.append(line)
@@ -90,22 +98,88 @@ static func _asset(info:Variant,current:String) -> Dictionary:
 		good={"tag":tag,"sha":sha,"url":binary,"public_url":url,"bytes":int(bytes),"notes":_notes(info.get("body"))}
 	return good
 
+# Gitee's public API provides a name and URL, but no size or checksum.
+# The build command prints the Milkyfrog-ZIP line for the release body.
+static func _gitee_asset(info:Variant,current:String)->Dictionary:
+	if not info is Dictionary or info.get("prerelease")!=false or info.get("draft",false)!=false:return {}
+	if not info.get("tag_name") is String or not info.get("assets") is Array or not info.get("body") is String:return {}
+	var tag:String=info.tag_name
+	if not tag.begins_with("v") or _version(tag)<0 or _version(current)<0:return {}
+	if _version(tag)<=_version(current):return {"latest":true}
+	var url:=GITEE_HOME+"/releases/download/"+tag+"/"+PACKAGE
+	var hits:=0
+	for item in info.assets:
+		if not item is Dictionary or item.get("name")!=PACKAGE:continue
+		if not item.get("browser_download_url") is String or item.browser_download_url.to_lower()!=url.to_lower():return {}
+		hits+=1
+	if hits!=1:return {}
+	var found:={}
+	for raw in info.body.split("\n"):
+		var line:String=raw.strip_edges()
+		if not line.begins_with("Milkyfrog-ZIP "):continue
+		var fields:=line.split(" ")
+		if not found.is_empty() or fields.size()!=3 or not fields[1].is_valid_int():return {}
+		var size:=int(fields[1])
+		if size<=0 or size>MAX_ZIP or fields[2].length()!=64 or not ("0x"+fields[2]).is_valid_hex_number(true):return {}
+		found={"tag":tag,"sha":fields[2].to_lower(),"bytes":size,"gitee":url,"notes":_notes(info.body)}
+	return found
+
+static func _choose(gh:Dictionary,gt:Dictionary)->Dictionary:
+	if not gh.has("tag"):return gt if gt.has("tag") or gh.is_empty() else gh
+	if not gt.has("tag"):return gh
+	if _version(gt.tag)>_version(gh.tag):return gt
+	if gh.tag==gt.tag and gh.sha==gt.sha and gh.bytes==gt.bytes:
+		gh=gh.duplicate()
+		gh.gitee=gt.gitee
+	return gh
+
+func _query(owner_node:Node,url:String,current:String,results:Dictionary):
+	var response:Array=await _fetch(owner_node,url)
+	var value:={}
+	var error:="network"
+	if not response.is_empty() and response[0]==HTTPRequest.RESULT_SUCCESS:
+		if response[1]==200:
+			var raw:=JSON.new()
+			if raw.parse(response[3].get_string_from_utf8())==OK:
+				value=_asset(raw.data,current) if url==API else _gitee_asset(raw.data,current)
+			error="invalid"
+		elif response[1] in [403,429]:error="limit"
+	elif not response.is_empty() and response[0]==HTTPRequest.RESULT_TIMEOUT:error="timeout"
+	results[url]={"value":value,"error":error}
+
+func _lookup(owner_node:Node,current:String)->Dictionary:
+	var results:={}
+	_query(owner_node,API,current,results)
+	_query(owner_node,GITEE_API,current,results)
+	while results.size()<2:
+		await owner_node.get_tree().process_frame
+	var gh:Dictionary=results[API]
+	var gt:Dictionary=results[GITEE_API]
+	var chosen:=_choose(gh.value,gt.value)
+	if chosen.is_empty():
+		for error in ["invalid","limit","timeout"]:
+			if error in [gh.error,gt.error]:return {"error":error}
+		return {"error":"network"}
+	return chosen
+
 func _fetch(owner_node:Node,url:String,out:String="") -> Array:
-	_request=HTTPRequest.new()
-	_request.max_redirects=0
-	_request.timeout=16. if out.is_empty() else 300.
-	_request.use_threads=true
-	_request.download_chunk_size=32*1024
-	_request.accept_gzip=false
-	_request.body_size_limit=1024*1024 if out.is_empty() else _size
-	if not out.is_empty():_request.download_file=out
-	owner_node.add_child(_request)
+	var request:=HTTPRequest.new()
+	if not out.is_empty():_request=request
+	request.max_redirects=0
+	request.timeout=8. if out.is_empty() else 300.
+	request.use_threads=true
+	request.download_chunk_size=32*1024
+	request.accept_gzip=false
+	request.body_size_limit=1024*1024 if out.is_empty() else _size
+	if not out.is_empty():request.download_file=out
+	owner_node.add_child(request)
 	var headers:=PackedStringArray(["User-Agent: Milkyfrog","Accept: application/vnd.github+json" if out.is_empty() else "Accept: application/octet-stream"])
 	var reply: Array=[]
-	if _request.request(url,headers)==OK:
-		reply=await _request.request_completed
-	_request.queue_free()
-	_request=null
+	if url==GITEE_API:headers[1]="Accept: application/json"
+	if request.request(url,headers)==OK:
+		reply=await request.request_completed
+	request.queue_free()
+	if not out.is_empty():_request=null
 	return reply
 
 static func _redirect(headers:PackedStringArray) -> String:
@@ -129,12 +203,10 @@ func check_release(owner_node:Node) -> String:
 	if not _supported():return "unsupported"
 	_state="check"
 	owner_node.queue_redraw()
-	var response:Array=await _fetch(owner_node,API)
+	var asset:=await _lookup(owner_node,ProjectSettings.get_setting("application/config/version",""))
 	_state=""
 	owner_node.queue_redraw()
-	if response.is_empty() or response[0]!=HTTPRequest.RESULT_SUCCESS or response[1]!=200:return "network"
-	var asset:=_asset(JSON.parse_string(response[3].get_string_from_utf8()),ProjectSettings.get_setting("application/config/version",""))
-	if asset.is_empty():return "invalid"
+	if asset.has("error"):return asset.error
 	if asset.has("latest"):return "latest"
 	_checked=asset
 	offer=asset.duplicate()
@@ -168,10 +240,12 @@ func _run(owner_node:Node,exe:String,tray_pid:int,asset:Dictionary) -> String:
 	return result
 
 func _get_archive(owner_node:Node,asset:Dictionary,path:String) -> String:
+	if asset.has("local"):
+		return "ok" if DirAccess.copy_absolute(asset.local,path)==OK else "disk"
 	var result:=await _transfer.run(owner_node,asset,path)
 	if result!="unsupported":return result
 	# Older Windows versions without system curl can still fetch from GitHub.
-	var reply:Array=await _fetch(owner_node,asset.url,path)
+	var reply:Array=await _fetch(owner_node,asset.get("url",asset.get("gitee","")),path)
 	if not reply.is_empty() and reply[1] in [301,302,303,307,308]:
 		var cdn:=_redirect(reply[2])
 		if cdn.is_empty():return "invalid"
@@ -184,11 +258,12 @@ func _get_archive(owner_node:Node,asset:Dictionary,path:String) -> String:
 func _download(owner_node:Node,exe:String,tray_pid:int,stage:String,asset:Dictionary) -> String:
 	var path:=stage.path_join(PACKAGE)
 	var transfer:=await _get_archive(owner_node,asset,path)
-	if transfer!="ok":return transfer
+	if transfer!="ok":return "download" if transfer=="network" else transfer
 	_state="install"
 	owner_node.queue_redraw()
 	await owner_node.get_tree().process_frame
 	if not _verified(path,asset.bytes,asset.sha):return "invalid"
+	if _signed_tag(path)!=asset.tag:return "signature"
 	var worker:=stage.path_join(WORKER)
 	if DirAccess.copy_absolute(exe,worker)!=OK or FileAccess.get_sha256(exe)!=FileAccess.get_sha256(worker):return "disk"
 	var args:=PackedStringArray(["--headless","--log-file",stage.path_join("worker.log"),"--",ARG,str(OS.get_process_id()),str(tray_pid),asset.tag,str(asset.bytes),asset.sha])
@@ -225,6 +300,53 @@ static func _mark(stage:String,key:String,value:String) -> bool:
 
 ## Bound the uncompressed sizes before ZIPReader allocates its output arrays.
 ## Our Windows packages are single-disk, non-Zip64 archives without comments.
+# The signature travels inside README.txt so the five-file package still
+# works with legacy players. Verify the actual bytes of all five entries.
+static func _signed_tag(path:String)->String:
+	if not _directory(path):return ""
+	var zip:=ZIPReader.new()
+	if zip.open(path)!=OK:return ""
+	var names:=zip.get_files()
+	if names.size()!=FILES.size():return ""
+	for key in FILES:
+		if key not in names:return ""
+	var readme:=zip.read_file("README.txt")
+	var last:=readme.rfind(10)
+	if last<1 or readme.size()-last>1024:return ""
+	var footer:=readme.slice(last+1).get_string_from_ascii().split(" ")
+	if footer.size()!=3 or footer[0]!="Milkyfrog-Signature" or not footer[1].begins_with("v") or _version(footer[1])<0:return ""
+	var message:="Milkyfrog "+footer[1]
+	for key in FILES:
+		var bytes:=readme.slice(0,last) if key=="README.txt" else zip.read_file(key)
+		if bytes.is_empty():return ""
+		var h:=HashingContext.new()
+		h.start(HashingContext.HASH_SHA256)
+		h.update(bytes)
+		message+="\n"+h.finish().hex_encode()
+	zip.close()
+	var public_key:=CryptoKey.new()
+	if public_key.load_from_string(preload("res://scripts/package_key.gd").PUBLIC,true)!=OK:return ""
+	var signature:=Marshalls.base64_to_raw(footer[2])
+	if signature.size()!=384:return ""
+	return footer[1] if Crypto.new().verify(HashingContext.HASH_SHA256,message.sha256_buffer(),signature,public_key) else ""
+
+func import_zip(owner_node:Node,path:String)->String:
+	if _state!="":return "busy"
+	if not _supported():return "unsupported"
+	offer={}
+	_checked={}
+	_state="install"
+	owner_node.queue_redraw()
+	await owner_node.get_tree().process_frame
+	var size:=Transfer._length(path)
+	var tag:="" if size<=0 or size>MAX_ZIP or path.get_extension().to_lower()!="zip" else _signed_tag(path)
+	_state=""
+	if tag.is_empty():return "signature"
+	if _version(tag)<=_version(ProjectSettings.get_setting("application/config/version","")):return "old"
+	_checked={"tag":tag,"local":path,"sha":FileAccess.get_sha256(path),"bytes":size}
+	offer=_checked.duplicate()
+	return "available"
+
 static func _directory(path:String) -> bool:
 	var f:=FileAccess.open(path,FileAccess.READ)
 	if not f or f.get_length()<22:return false
@@ -351,6 +473,7 @@ func install() -> int:
 	if parent<=0 or FileAccess.get_sha256(game)!=FileAccess.get_sha256(exe):return 1
 	if _version(args[3])<=_version(ProjectSettings.get_setting("application/config/version","")):return 1
 	if not _verified(stage.path_join(PACKAGE),int(args[4]),args[5]):return 1
+	if _signed_tag(stage.path_join(PACKAGE))!=args[3]:return 1
 	var unpacked:=_unpack(stage)
 	if unpacked=="invalid":_mark(stage,"bad","yes")
 	if unpacked!="ok" or not _mark(stage,"ready","yes"):return 1

@@ -210,6 +210,7 @@ var playground:=false
 const ROAM_PROP_SIZE:=128.
 var dock_block:=Rect2()
 var _right := 448.0
+var _gutter := 106.0
 # Main supplies the live avatar bounds in stage coordinates, including
 # the taller timer layout. The panel owns click handling.
 var nursery_box := Rect2()
@@ -281,8 +282,9 @@ func _top_edge(b:Buddy)->float:
 func _gap(a:Buddy,b:Buddy)->float:
 	return Vector2(a.x-b.x,_floor_y(a)-_floor_y(b)).length()
 
-func configure(w: float, h: float, lang: String, quiet: bool, _reserved: bool, _source_id: int, _progress: float, roam:=false) -> void:
-	var resize := not is_equal_approx(w, _width) or not is_equal_approx(h, _height) or roam!=_roam
+func configure(w: float, h: float, lang: String, quiet: bool, _reserved: bool, _source_id: int, _progress: float, roam:=false, gutter:=106.) -> void:
+	var resize := not is_equal_approx(w, _width) or not is_equal_approx(h, _height) or roam!=_roam or not is_equal_approx(gutter,_gutter)
+	_gutter=gutter
 	if resize or (quiet and not _quiet): social.cancel_all(self)
 	if resize:
 		for b in _buddies:
@@ -464,8 +466,8 @@ func _layout() -> void:
 	var old_boxes := _prop_boxes.duplicate()
 	var changed_height:=not is_equal_approx(_height-5.,_ground)
 	_ground = _height - 5.0
-	# The floating dock occupies just the lower corner in desktop mode.
-	_right = _width if _roam else _width - 106.
+	# The stage origin already accounts for a dock on the left.
+	_right = _width if _roam else _width - _gutter
 	_prop_boxes.clear()
 	# The initial layout is a seating plan, never a command to return to a seat.
 	var known: Array[Buddy] = []

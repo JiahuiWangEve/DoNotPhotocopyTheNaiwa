@@ -408,7 +408,7 @@ func _layout():
 		stage.scale=Vector2.ONE
 	else:
 		stage.scale=Vector2(fit.pixels)/Vector2(fit.logical)
-		stage.position=Vector2(_anchored_position(Rect2i(Vector2i.ZERO,client),fit.pixels,Vector2(cfg.x,cfg.y)))
+		stage.position=Vector2(_anchored_position(Rect2i(Vector2i.ZERO,client),fit.pixels,windows.strip_anchor(cfg)))
 		windows.arrange(cfg,Vector2(client),Rect2(stage.position,Vector2(fit.pixels)),d.focus_owned and d.phase!="idle")
 		_desktop_view()
 		_metrics()
@@ -433,7 +433,7 @@ func _desktop_view():
 			occupied=occupied.merge(room)
 		bounds=bounds.intersection(occupied)
 	view_offset=bounds.position.floor()
-	stage.position=windows.strip.position-view_offset
+	stage.position=windows.cast_origin()-view_offset
 	var client:=Vector2i(bounds.end.ceil()-view_offset)
 	width=client.x
 	if win.mode==Window.MODE_MAXIMIZED:win.mode=Window.MODE_WINDOWED
@@ -452,7 +452,8 @@ func _configure():
 	stage.partner_id=d.partner if d.mode==1 else -1
 	stage.drop_slot=next_parent
 	var roam:bool=playground or cfg.space==ROAM
-	stage.configure(desk_width,top+200 if roam else 200,d.lang,quiet,false,d.source,clampf(d.progress/model.duration(),0,1),roam)
+	var gutter:float=0. if roam else windows.gutter()/stage.scale.x
+	stage.configure(desk_width,top+200 if roam else 200,d.lang,quiet,false,d.source,clampf(d.progress/model.duration(),0,1),roam,gutter)
 	if playground:
 		stage.ui_block=_play_input_block()
 		return
@@ -953,8 +954,8 @@ func _hit(pos:Vector2)->String:
 
 func _resize_ui(pos:Vector2):
 	windows.move(pos)
-	if windows.action=="band":
-		stage.position=windows.strip.position
+	if windows.action=="band" or windows.action.begins_with("dock"):
+		stage.position=windows.cast_origin()-view_offset
 	elif windows.action.begins_with("panel"):_metrics()
 	_configure()
 	queue_redraw()
@@ -1128,7 +1129,6 @@ func _input(e):
 	elif id in ["title","drag"] or id.begins_with("grip"):
 		var kind:="panel" if id=="title" else "dock"
 		if id.begins_with("grip"):kind=("panel" if id[4]=="p" else "dock")+id.right(1)
-		elif e.shift_pressed and id=="drag" and cfg.space!=ROAM:kind="band"
 		drag_window=true
 		drag_origin=e.position+view_offset
 		drag_point=DisplayServer.mouse_get_position()
@@ -1172,6 +1172,19 @@ func _step(id:String,shift:=false):
 		_layout()
 		_sync_cast()
 	queue_redraw()
+
+func _choose_update():
+	if not updater._state.is_empty() or release_open:return
+	if testing or not updater._supported():
+		_update_result("unsupported")
+		return
+	var result:=DisplayServer.file_dialog_show(tx("选择奶蛙更新包","Select a Milkyfrog update"),OS.get_system_dir(OS.SYSTEM_DIR_DOWNLOADS),"",false,DisplayServer.FILE_DIALOG_MODE_OPEN_FILE,PackedStringArray(["*.zip;Milkyfrog ZIP"]),_zip_selected)
+	if result!=OK:_update_result("disk")
+
+func _zip_selected(ok:bool,paths:PackedStringArray,_filter:int):
+	if not ok or paths.size()!=1 or shutting_down:return
+	var result:=await updater.import_zip(self,paths[0])
+	if not shutting_down and result!="busy":_release_checked(result,false)
 
 func _check_release(automatic:bool):
 	if not updater._state.is_empty() or release_open:return
@@ -1353,6 +1366,14 @@ func _activate(id:String,shift:=false):
 			_release_pending=true
 			_present_release()
 		else:_check_release(false)
+		return
+	if id=="import_zip":
+		_choose_update()
+		return
+	if id in ["github_page","gitee_page"]:
+		if not testing:
+			var base:String=updater.GITEE_HOME if id=="gitee_page" else "https://github.com/"+updater.REPO
+			OS.shell_open(base+"/releases")
 		return
 	if id in ["startup","startup_update"]:
 		_startup_clicked(id=="startup_update")

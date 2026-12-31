@@ -109,26 +109,49 @@ func _confirmation():
 	view.queue_free()
 
 func _ranges(folder:String):
-	var path:=folder.path_join(Updater.PACKAGE)
-	var content:="0123456789abcde"
-	var parts:=Updater.Transfer._parts(path,content.length())
-	check(parts.size()==4 and parts[0].start==0 and parts.back().end==content.length(),"four ranges, uneven length")
-	for part in parts:
-		var piece:=content.substr(part.start,part.end-part.start)
-		var prefix:=FileAccess.open(part.path,FileAccess.WRITE)
-		prefix.store_string(piece.left(1))
-		prefix.close()
-		check(Updater.Transfer._keep(part)=="network","missing response keeps previous bytes")
-		var tail:=FileAccess.open(part.tmp,FileAccess.WRITE)
-		tail.store_string(piece.substr(1))
-		tail.close()
-		check(Updater.Transfer._keep(part)=="ok","resume after switching source")
-	check(Updater.Transfer._join(path,parts)=="ok" and FileAccess.get_file_as_string(path)==content,"reassembled in original order")
-	var extra:=FileAccess.open(parts[0].tmp,FileAccess.WRITE)
-	extra.store_string("error")
-	extra.close()
-	check(Updater.Transfer._keep(parts[0])=="invalid","oversized range rejected")
-	check(not Updater._verified(path,content.length(),"0".repeat(64)),"wrong mirror data cannot enter installer")
+	var content:="test archive"
+	var sha:=content.sha256_text()
+	var transfer:=Updater.Transfer.new()
+	var cache:=transfer._prepare(folder,sha)
+	var asset:={"tag":"v8.9.10","sha":sha,"bytes":content.length(),"url":"gh","public_url":"download","gitee":"gt"}
+	var jobs:=transfer._routes(asset,cache)
+	check(jobs.size()==3 and jobs[0].path!=jobs[1].path and jobs[1].path==jobs[2].path,"isolate sources with different range support")
+	var path:String=jobs[0].path
+	var part:=FileAccess.open(path,FileAccess.WRITE)
+	part.store_string("test ")
+	part.close()
+	check(transfer._prepare(folder,sha)==cache and transfer._length(path)==5,"partial data survives retry")
+	check(not transfer._valid(path,asset),"incomplete package")
+	part=FileAccess.open(path,FileAccess.READ_WRITE)
+	part.seek_end()
+	part.store_string("archive")
+	part.close()
+	check(transfer._valid(path,asset),"complete data")
+	check(transfer._prepare(folder,"f".repeat(64))==cache and not FileAccess.file_exists(path),"different release clears partial data")
+	DirAccess.remove_absolute(cache.path_join("hash"))
+	DirAccess.remove_absolute(cache)
+	var tag:String=asset.tag
+	var url:=Updater.GITEE_HOME+"/releases/download/"+tag+"/"+Updater.PACKAGE
+	var attachment:={"name":Updater.PACKAGE,"browser_download_url":url}
+	var data:={"tag_name":tag,"prerelease":false,"body":"## 公告\nMilkyfrog-ZIP 12 "+sha,"assets":[attachment]}
+	var gt:=Updater._gitee_asset(data,"1.9.6")
+	check(gt.get("gitee")==url and gt.get("sha")==sha and gt.get("notes")=="公告","Gitee integrity and clean notes")
+	check(Updater._choose({},gt)==gt and Updater._choose({"latest":true},gt)==gt,"Gitee works when GitHub is down or stale")
+	var gh:={"tag":tag,"bytes":12,"sha":sha,"url":"api"}
+	check(Updater._choose(gh,gt).has("gitee") and not gh.has("gitee"),"only same hash merges")
+	gt.sha="a".repeat(64)
+	check(not Updater._choose(gh,gt).has("gitee"),"different zip rejected")
+	gt.tag="v8.10.0"
+	check(Updater._choose(gh,gt)==gt,"latest semantic version")
+	data.assets.append(attachment)
+	check(Updater._gitee_asset(data,"1.0.0").is_empty(),"duplicate asset")
+	data.assets.pop_back()
+	attachment.browser_download_url="https://example.org/game.zip"
+	check(Updater._gitee_asset(data,"1.0.0").is_empty(),"untrusted download host")
+	attachment.browser_download_url=url
+	for line in ["no checksum","Milkyfrog-ZIP 0 "+sha,"Milkyfrog-ZIP 600000000 "+sha,"Milkyfrog-ZIP 33 ab","Milkyfrog-ZIP 12 "+"z".repeat(64)]:
+		data.body=line
+		check(Updater._gitee_asset(data,"1.0.0").is_empty(),"Gitee rejects bad trailer")
 
 func _archive(folder:String,names:Array,dist:="") -> bool:
 	var parser:=ZIPPacker.new()
@@ -148,6 +171,7 @@ func _fixture(base:String,folder:String):
 	check(_archive(folder,entries) and Updater._unpack(folder)=="invalid","path traversal")
 	check(not FileAccess.file_exists(base.path_join("README.txt")),"no parent write")
 	check(_archive(folder,Updater.FILES),"create fixture")
+	check(Updater._signed_tag(folder.path_join(Updater.PACKAGE))=="","unsigned ZIP rejected")
 	var archive:=folder.path_join(Updater.PACKAGE)
 	var length:=FileAccess.get_file_as_bytes(archive).size()
 	var sha:=FileAccess.get_sha256(archive)
