@@ -1687,8 +1687,12 @@ func _advance_scene(dt: float) -> void:
 		_end_scene()
 
 
+# The headless display reports a minimized dummy window even during a simulation.
+static func minimized(window:Window) -> bool:
+	return window.mode==Window.MODE_MINIMIZED and DisplayServer.get_name()!="headless"
+
 func _process(delta: float) -> void:
-	if not _ready_for_stage or not is_visible_in_tree() or not get_window().visible:
+	if not _ready_for_stage or not is_visible_in_tree() or not get_window().visible or minimized(get_window()):
 		return
 	var dt := minf(delta, 0.08)
 	_clock += dt

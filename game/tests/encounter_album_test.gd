@@ -250,6 +250,11 @@ func _run():
 	check(game.cfg.album.size()==3 and game.cfg.stories==[2],"two unique encounters plus the simultaneous skit")
 	check(game.model._read(save).encounters==game.d.encounters,"history committed with photos")
 	var names:={}
+	check(game.album_texture==null,"closed album keeps no photo texture")
+	game._goto(4)
+	check(game.album_texture!=null,"opening album loads current photo")
+	game._fold()
+	check(game.album_texture==null,"fold releases photo")
 	game._goto(4)
 	for i in game.cfg.album.size():
 		game.album_index=i

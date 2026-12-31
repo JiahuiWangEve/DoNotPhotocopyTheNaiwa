@@ -137,6 +137,7 @@ func _play(live,kind:String,ids:Array,ending:String,story:int) -> bool:
 
 func _process(delta:float) -> void:
 	if not _running or is_queued_for_deletion():return
+	if is_inside_tree() and Stage.minimized(get_window()):return
 	var elapsed:=clampf(delta,0.,.10)
 	if elapsed<=0.:return
 	# Keep narrow gesture windows intact on slow frames.

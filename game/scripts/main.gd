@@ -292,6 +292,7 @@ func _leave_playground():
 	stage.show()
 	playground=false
 	show_panel=cfg.panel
+	if show_panel and page==4:_load_photo()
 	note_time=0.
 	var win:=get_window()
 	win.mode=Window.MODE_WINDOWED
@@ -719,11 +720,13 @@ func _goto(i:int):
 	cfg.panel=true
 	_stats()
 	if i==4: _load_photo()
+	else:album_texture=null
 	if i==6: startup_state=_startup_command("status")
 	_layout()
 
 func _fold():
 	_stop_replay()
+	album_texture=null
 	trait_target=-1
 	if reset_pending:_reset_prompt(false)
 	if tray_front:
@@ -804,7 +807,9 @@ func _take_picture(title:String,story_id:=-1,cast_ids:=[],encounter_id:="",endin
 			queue_redraw()
 		else:
 			album_index=0
-			_load_photo()
+			# Keep the PNG on disk until its album page is visible.
+			if show_panel and page==4:_load_photo()
+			else:album_texture=null
 		model.save()
 		if not automatic:toast(tx("已收进纪念册，可在里面复制图片","Saved. Copy the PNG from Album."))
 	else: toast(tx("保存失败，请检查磁盘空间","Could not save photo"))
@@ -853,30 +858,50 @@ func _load_photo():
 		if img!=null: album_texture=ImageTexture.create_from_image(img)
 	queue_redraw()
 
+# On Windows a minimized window still reports visible, but stops presenting.
+# Keep wall-clock jobs and save/tray polling independent of the visual frame.
+var _saved_frame_cap:=-1
+
+func _minimized_tick(minimized:bool) -> bool:
+	if minimized:
+		if _saved_frame_cap<0:
+			_saved_frame_cap=Engine.max_fps
+			if _saved_frame_cap==0 or _saved_frame_cap>5:Engine.max_fps=5
+		return true
+	if _saved_frame_cap>=0:
+		Engine.max_fps=_saved_frame_cap
+		_saved_frame_cap=-1
+		queue_redraw()
+		stage.queue_redraw()
+	return false
+
 func _process(delta):
 	if shutting_down or not stage: return
-	if _release_pending:_present_release()
+	var minimized:=_minimized_tick(Stage.minimized(get_window()))
+	if not minimized and _release_pending:_present_release()
 	var now:=Time.get_ticks_msec()
 	var elapsed:=clampf((now-clock_ms)*0.001,0,28800)
 	clock_ms=now
 	# Don't multiply a large catch-up interval after Windows resumes from sleep.
 	if not testing: model.tick(elapsed, elapsed < 10.0)
-	_configure()
+	if not minimized:_configure()
 	refresh_time-=delta
 	save_time+=elapsed
 	note_time-=delta
-	if reward_notice and note_time<=0 and not dock_hidden() and d.phase not in ["focus","extra"] and not reset_pending and trait_target<0:
+	if not minimized and reward_notice and note_time<=0 and not dock_hidden() and d.phase not in ["focus","extra"] and not reset_pending and trait_target<0:
 		reward_notice=false
 		stage.celebrate(model.REWARD)
 		queue_redraw()
 	if refresh_time<=0:
 		refresh_time=0.25
 		_messages()
-		if show_panel and page==1: _stats()
-		queue_redraw()
+		if not minimized:
+			if show_panel and page==1: _stats()
+			queue_redraw()
 	if save_time>30 and not testing:
 		save_time=0
 		if not model.save(): toast(tx("暂时无法写入存档","Save unavailable"))
+	if minimized:return
 	if not step_hold.is_empty():
 		step_delay-=delta
 		if step_delay<=0:
@@ -1220,6 +1245,7 @@ func _release_checked(result:String,automatic:bool):
 
 func _present_release():
 	# Never interrupt a drag, a confirmation dialog, or full-screen play.
+	if Stage.minimized(get_window()):return
 	if playground or _modal() or reset_pending or trait_target>=0 or drag_window or not step_hold.is_empty():return
 	if stage._held!=null or stage.drag_prop_index>=0 or taking_shot or updater.offer.is_empty():return
 	_release_pending=false
@@ -1633,6 +1659,7 @@ func _finish():
 	get_tree().quit()
 
 func _exit_tree():
+	if _saved_frame_cap>=0:Engine.max_fps=_saved_frame_cap
 	updater._transfer.cancel()
 	if session_owner and not shutting_down:
 		model.save()
