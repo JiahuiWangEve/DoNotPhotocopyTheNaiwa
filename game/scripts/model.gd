@@ -24,7 +24,8 @@ const FROGS := [
 	["奶天使", "Milk Angel", "翅膀的主要用途是给复印机散热。", "Uses its wings to cool the copier."],
 	["奶跳蛙", "Hopper", "从不走路。地板对它意见很大。", "Refuses to walk. The floor has lodged a complaint."],
 	["金奶屎", "Golden Poo", "财务部拒绝把它列为固定资产。", "The accountants refuse to list it as an asset."],
-	["deepmilk", "deepmilk", "潜水很久了，等大家到齐才冒泡。", "Lurked in the deep until everyone else showed up."]
+	["deepmilk", "deepmilk", "潜水很久了，等大家到齐才冒泡。", "Lurked in the deep until everyone else showed up."],
+	["奶蜗","Milky Snail","等了二十个小时，它说自己已经在跑了。","Twenty hours later, it insists it was sprinting."]
 ]
 
 const PROPS := [
@@ -42,7 +43,9 @@ const HIDDEN := [14, 15, 17]
 # Only ACTIVE participates in play. Its order gives the display numbers.
 const BREEDABLE := [0,9,15,2,1,7,6,16,5,14,3,13,17,11]
 const REWARD := 18
-const ACTIVE := [0,9,15,2,1,7,6,16,5,14,3,13,17,11,REWARD]
+const SNAIL := 19
+const PATIENCE := 20
+const ACTIVE := [0,9,15,2,1,7,6,16,5,14,3,13,17,11,REWARD,SNAIL]
 const MAX_CAST := 10
 const MAX_ROAM_CAST := 30
 const DEFAULT_ROAM_LIMIT := 10
@@ -52,7 +55,7 @@ const FURNITURE_STEP := 20
 const FOCUS_COST := 25
 const ALBUM_COST := 40
 const PLAYGROUND_COST := 25
-const SAVE_VERSION := 7
+const SAVE_VERSION := 8
 const SPACES := [0,1,3]
 const SPACE_PRICES := {0:10, 1:0, 3:30}
 const Mail = preload("res://scripts/inbox.gd")
@@ -100,6 +103,7 @@ var _routes := {}
 var migrated := false
 var refunded := 0
 var reward_pending := false
+var snail_pending:=false
 
 var data: Dictionary
 # These controls are session-only. Save copier work in ordinary machine seconds.
@@ -124,7 +128,7 @@ func _new_save() -> Dictionary:
 		"counts": [], "seen": [], "touches": [], "recipes": [], "last_id": 0, "encounters": {},
 		"spaces": [1], "inbox": [],
 		"source": 0, "partner": 9, "mode": 1, "tried": {}, "progress": 0.0, "auto_print": true,
-		"other_progress": 0.0, "rush_count": 0, "quick_rush_count": 0, "focus_credit": 0.0, "banked_seconds": 0.0,
+		"other_progress": 0.0, "patient_jobs":0, "boosted_hour":false, "rush_count": 0, "quick_rush_count": 0, "focus_credit": 0.0, "banked_seconds": 0.0,
 		"focus_owned": false, "album_owned": false, "playground_owned": false, "owned": [8], "placed": [8], "traits": {},
 		"passive": 0.0, "focus_min": 25, "short_min": 5, "long_min": 15,
 		"auto_next": false, "overtime": false, "phase": "idle", "remaining": 0.0,
@@ -201,6 +205,7 @@ func route_for(id:int)->Array:
 	return [routes[0][0],routes[0][1]] if not routes.is_empty() else []
 
 func hint(id:int) -> String:
+	if id==SNAIL:return _pick(["时间奖励","Time reward"])
 	if id==REWARD:return _pick(["全收集奖励","Collection reward"])
 	var path:=route_for(id)
 	if path.is_empty():return _pick(["初始成员","Starter"])
@@ -343,6 +348,14 @@ func _settle_jobs(offline:bool,when:float) -> void:
 			data.progress+=data.other_progress
 			data.other_progress=0.
 		else:
+			if data.rush_count==0 and not data.boosted_hour and data.patient_jobs<PATIENCE:
+				data.patient_jobs+=1
+				if data.patient_jobs==PATIENCE and data.counts[SNAIL]==0:
+					data.counts[SNAIL]=1
+					data.seen[SNAIL]=_day(when)
+					snail_pending=true
+					Mail.post(data,"gift",SNAIL,"",0,when)
+			data.boosted_hour=false
 			data.rush_count=0
 		_copy(offline,when)
 		seconds=duration()
@@ -485,6 +498,7 @@ func _advance(seconds: float, offline: bool, now: float, allow_debug := true) ->
 		if running:
 			data.remaining += -chunk if timed else chunk
 		if printing:
+			if rate>1. and machine_time==REGULAR_SECONDS and chunk>0.:data.boosted_hour=true
 			data.progress += chunk * rate
 		if working:
 			_focus_log(now - remaining, chunk)
@@ -684,6 +698,8 @@ func _restore(saved: Dictionary) -> void:
 		data.counts[id]=maxi(1,data.counts[id])
 		if data.seen[id].is_empty():data.seen[id]=Time.get_date_string_from_system()
 	var old_version:=int(saved.get("version",1))
+	data.patient_jobs=mini(data.patient_jobs,PATIENCE)
+	if data.counts[SNAIL]>0:data.patient_jobs=PATIENCE
 	Mail.restore(data,ACTIVE,SPACES)
 	# Restore the gift and any copies before validating traits and cast slots.
 	_sync_reward(Time.get_unix_time_from_system())
@@ -715,7 +731,7 @@ func _restore(saved: Dictionary) -> void:
 	if data.ui.has("stories"):
 		data.ui.stories = _ids(data.ui.stories,range(20),20) if data.ui.stories is Array else []
 	if data.last_id not in ACTIVE or data.counts[data.last_id]==0: data.last_id=0
-	if data.source not in ACTIVE or data.counts[data.source]==0 or (data.source==REWARD and data.mode!=0):
+	if data.source not in ACTIVE or data.counts[data.source]==0 or (data.source not in BREEDABLE and data.mode!=0):
 		data.source=0
 	if old_version<2:
 		# Version 1 used [source, operation], not [parent, parent].
@@ -795,6 +811,7 @@ func setup(path: String = "user://milkyfrog.json") -> int:
 	migrated = false
 	refunded = 0
 	reward_pending = false
+	snail_pending=false
 	debug_enabled = false
 	debug_rate = 120
 	_path = path
@@ -873,6 +890,7 @@ func reset_progress() -> ResetResult:
 	migrated=false
 	refunded=0
 	reward_pending=false
+	snail_pending=false
 	if path.is_empty(): return ResetResult.DONE
 	var failed:=false
 	for suffix in [".bak",".new"]:

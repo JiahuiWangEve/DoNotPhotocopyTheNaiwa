@@ -15,7 +15,23 @@ const Comedy = preload("res://scripts/comedy.gd")
 const Sequels = preload("res://scripts/sequels.gd")
 const Spectacle = preload("res://scripts/spectacle.gd")
 const Gestures = preload("res://scripts/gestures.gd")
+const Snail = preload("res://scripts/snail.gd")
 const ACTS := {
+	"race":Snail,
+	"waitup":Snail,
+	"belt":Snail,
+	"tenant":Snail,
+	"knock":Snail,
+	"stolen":Snail,
+	"kin":Snail,
+	"villa":Snail,
+	"wrongegg":Snail,
+	"peek":Snail,
+	"ping":Snail,
+	"lightspeed":Snail,
+	"parcel":Snail,
+	"castle":Snail,
+	"rearend":Snail,
 	"fetch":Gestures,"flop":Gestures,"pluck":Gestures,
 	"cursor":Gestures,"brake":Gestures,"poweroff":Gestures,
 	"mute":Comedy,"wings":Comedy,"liquid":Comedy,"shadow":Comedy,
@@ -32,6 +48,21 @@ const ACTS := {
 	"stare":Reactions,"caught":Reactions,"purify":Reactions,"glance":Reactions,"crack":Reactions,"duel":Reactions,
 }
 const TITLES := {
+	"race":["龟兔赛跑","Slow and steady"],
+	"waitup":["稍等一下","Wait up!"],
+	"belt":["反向跑步机","In reverse"],
+	"tenant":["借住一下","Room to spare"],
+	"knock":["敲门","Knock knock"],
+	"stolen":["空壳","Shell thief"],
+	"kin":["认亲","Long lost family"],
+	"villa":["豪宅","Penthouse"],
+	"wrongegg":["孵错了","Wrong egg"],
+	"peek":["你也在看？","Watching too?"],
+	"ping":["服务器响应中","Awaiting response"],
+	"lightspeed":["光速","Light speed"],
+	"parcel":["蜗牛快递","Snail mail"],
+	"castle":["移动城堡","Moving castle"],
+	"rearend":["追尾","Fender bender"],
 	"snack":["很稳定，能吃","Stable diet"], "gold":["这口太硬了","Solid gold"],
 	"gulp":["生吞奶蛋","Egg gulp"], "nest":["孵了个寂寞","Empty nest"],
 	"hunt":["鼠呢？","Where'd it go?"], "carry":["搬豆回家","Bean delivery"],
@@ -72,6 +103,20 @@ const TITLES := {
 }
 # First two IDs define the order of the actors independent of drag direction.
 const PAIRS := {
+	"race":[19,13],
+	"waitup":[19,16],
+	"tenant":[19,3],
+	"knock":[19,11],
+	"stolen":[19,5],
+	"kin":[19,7],
+	"villa":[19,17],
+	"wrongegg":[19,9],
+	"peek":[19,0],
+	"ping":[19,18],
+	"lightspeed":[19,14],
+	"parcel":[19,1],
+	"castle":[19,15],
+	"rearend":[19,19],
 	"wings":[0,9],"shadow":[11,15],"context":[18,9],"stop":[18,11],
 	"snack":[5,7], "gold":[5,17], "gulp":[0,2], "nest":[9,2],
 	"hunt":[11,3], "carry":[3,6], "copy":[0,1], "twins":[1,1],
@@ -82,6 +127,21 @@ const PAIRS := {
 }
 # Total seconds and the photo / first discovery cue.
 const TIMING := {
+	"race":[7.00,4.38],
+	"waitup":[5.80,3.28],
+	"belt":[5.40,3.6],
+	"tenant":[6.10,3.35],
+	"knock":[5.70,3.18],
+	"stolen":[6.40,3.55],
+	"kin":[5.55,3.13],
+	"villa":[6.60,3.74],
+	"wrongegg":[5.95,3.3],
+	"peek":[6.00,3.23],
+	"ping":[6.45,3.65],
+	"lightspeed":[6.10,3.32],
+	"parcel":[6.00,3.55],
+	"castle":[7.00,4.05],
+	"rearend":[5.85,3.22],
 	"mute":[5.65,3.20],"wings":[5.45,2.97],"liquid":[6.25,3.93],
 	"shadow":[4.90,2.54],"forgery":[5.40,3.25],"shell":[6.2,3.42],"coffee":[5.45,2.79],
 	"reverse":[3.55,2.27],"belly":[5.55,3.02],"dad":[6.1,3.15],"swallow":[5.85,3.14],
@@ -177,6 +237,8 @@ func start(s,a,b,manual:=true) -> bool:
 	var cast: Array=[a,b] if PAIRS[kind][0]==a.id else [b,a]
 	var base:=kind
 	match kind:
+		"castle":
+			rules._friends(s,cast[0],cast,[1,6,16,3,2],330.,4)
 		"snack":
 			_extra(s,cast,5,cast[1],210.)
 			if cast.size()==3:kind="buffet"
@@ -199,6 +261,7 @@ func start(s,a,b,manual:=true) -> bool:
 
 func begin(s,kind:String,cast:Array,manual:bool,prop_index:=-1) -> bool:
 	if not enabled or s._quiet or s._scene>=0 or cast.is_empty() or not TIMING.has(kind):return false
+	if kind=="belt" and (prop_index<0 or prop_index>=s._furniture.size() or s._furniture[prop_index]!=2):return false
 	if kind in ["liquid","coffee"] and (prop_index<0 or prop_index>=s._prop_boxes.size() or s._furniture[prop_index]!=(6 if kind=="liquid" else 11)):return false
 	if events.size()>=(3 if s._roam else 1) or (not manual and _until.get(kind,0.)>s._clock):return false
 	for b in cast:
@@ -211,6 +274,7 @@ func begin(s,kind:String,cast:Array,manual:bool,prop_index:=-1) -> bool:
 	var e:={"kind":kind,"cast":cast,"age":0.,"dir":side,"duration":TIMING[kind][0],
 		"shot":TIMING[kind][1],"snapped":false,"watched":false,"prop_index":prop_index}
 	events.append(e)
+	if ACTS.get(kind)==Snail:Snail.setup(s,e)
 	if kind=="fetch" and cast[1].laugh_time>=0.:s._end_laugh(cast[1])
 	for pet in cast:_attach(s,pet,e)
 	if kind in ["snack","gold","gulp","buffet","carry","chain"]:front[cast[1]]=true

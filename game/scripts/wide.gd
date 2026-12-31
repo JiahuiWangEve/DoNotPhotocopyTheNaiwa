@@ -7,9 +7,9 @@ static func family(h,area:Rect2) -> void:
 	var details:=clampf(area.size.x*.412,338.,480.)
 	var left:=Rect2(area.position,Vector2(area.size.x-details-16,area.size.y))
 	h.well(left,Color("ebdcc2"),15)
-	var cell:Vector2=(left.size-Vector2(14,14))/Vector2(5,3)
+	var cell:Vector2=(left.size-Vector2(14,14))/Vector2(4,4)
 	for slot in h.model.ACTIVE.size():
-		var offset:=Vector2(slot%5,floori(slot/5.))*cell
+		var offset:=Vector2(slot%4,floori(slot/4.))*cell
 		var tile:=Rect2(left.position+Vector2(10,10)+offset,cell-Vector2(6,6))
 		_portrait(h,tile,h.model.ACTIVE[slot],active)
 	var right:=Rect2(left.end.x+16,area.position.y,details,area.size.y)
@@ -20,7 +20,7 @@ static func family(h,area:Rect2) -> void:
 	var y:=right.position.y
 	var height:=right.size.y
 	var owned:int=h.d.counts[id]
-	var reward:bool=id==h.model.REWARD
+	var reward:bool=id not in h.model.BREEDABLE
 	var title:String=h.tx("隐藏成员","Secret") if id in h.model.HIDDEN else h.tx("尚未发现","Undiscovered")
 	if reward:title=h.model.hint(id)
 	if owned:title=h.model.name_of(id)
@@ -32,7 +32,8 @@ static func family(h,area:Rect2) -> void:
 		return
 	var portrait:=minf(height*.25,w*.33)
 	var mid:=y+height*.293
-	h.shadow(x+portrait*.5,mid+portrait*.48,portrait*.38,5.)
+	var detail:Texture2D=h.atlas.pets[id]
+	h.shadow(x+portrait*.5,mid+portrait*.48*minf(1.,float(detail.get_height())/detail.get_width()),portrait*.38,5.)
 	h.art(h.atlas.pets[id],Rect2(x,mid-portrait*.5,portrait,portrait))
 	var name_x:=x+portrait+12
 	var span:=w-portrait-12
@@ -94,13 +95,12 @@ static func _bio(h,text:String,x:float,cy:float,w:float) -> void:
 
 static func _portrait(h,r:Rect2,id:int,active:Array) -> void:
 	var key:="pet%d"%id
-	var reward:bool=id==h.model.REWARD
+	var reward:bool=id not in h.model.BREEDABLE
 	var chosen:bool=id==h.selected
 	var known:bool=h.d.counts[id]>0
 	if chosen or h.hover==key:
 		var tint:=Color("ffcf75") if h.family_pick==id else Color("f8e8c6")
 		h.keycap(r,tint if chosen else h.WHITE,false,12)
-	elif reward:h.well(r,Color("f6dc9e") if known else Color("e3d2b2"),13)
 	var mid:=r.get_center()
 	if known:
 		var texture:Texture2D=h.atlas.pets[id]
@@ -111,9 +111,11 @@ static func _portrait(h,r:Rect2,id:int,active:Array) -> void:
 		h.label(h.model.name_of(id),r.position.x+2,r.end.y-14,14,h.INK,r.size.x-4,true,chosen)
 	else:
 		h._unknown_pet(mid.x,mid.y-6,45)
-		if reward:
+		if id==h.model.SNAIL:
+			h.label("%d / %d"%[h.d.patient_jobs,h.model.PATIENCE],r.position.x,r.end.y-14,13,h.SOFT,r.size.x,true,true)
+		elif reward:
 			h.label("%d / %d"%[h.discovered(true).size(),h.model.BREEDABLE.size()],r.position.x,r.end.y-14,13,h.SOFT,r.size.x,true,true)
-	if id in h.model.HIDDEN or reward:h.ico("star",r.position.x+13,r.position.y+14,14,Color("aa7023"))
+	if reward:h.ico("star",r.position.x+13,r.position.y+14,14,Color("aa7023"))
 	var n:=active.count(id)
 	if n>0:
 		h.box(Rect2(r.end.x-35,r.position.y+4,31,18),h.LCD,7)
@@ -125,6 +127,11 @@ static func _clue(h,id:int,r:Rect2) -> void:
 	var w:=r.size.x
 	var cy:=r.get_center().y
 	h._unknown_pet(r.get_center().x,cy-91,68)
+	if id==h.model.SNAIL:
+		h.label(h.tx("原速完成 20 次一小时复印","Finish 20 one-hour jobs at normal speed"),x,cy+8,16,h.GREEN,w,true,true)
+		h.label(h.tx("离线和专注算数，加急不算","Offline and focus count. No boosts."),x,cy+37,13,h.SOFT,w,true)
+		h.label("%d / %d"%[h.d.patient_jobs,h.model.PATIENCE],x,cy+81,20,h.INK,w,true,true)
+		return
 	if id==h.model.REWARD:
 		h.label(h.tx("集齐 %d 种奶家人后自动加入。","Collect all %d species to unlock.")%h.model.BREEDABLE.size(),x,cy+12,16,h.GREEN,w,true,true)
 		h.label("%d / %d"%[h.discovered(true).size(),h.model.BREEDABLE.size()],x,cy+67,19,h.INK,w,true,true)

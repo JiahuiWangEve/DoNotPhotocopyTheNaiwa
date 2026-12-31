@@ -8,6 +8,21 @@ const COMEDY=preload("res://tests/comedy_test.gd").BITS
 const SEQUELS=preload("res://tests/sequels_test.gd").ENTRIES
 const LARGE=preload("res://tests/spectacle_test.gd").SPECIALS
 const MORE:=[
+	["race",19,13],
+	["waitup",19,16],
+	["belt",19],
+	["tenant",19,3],
+	["knock",19,11],
+	["stolen",19,5],
+	["kin",19,7],
+	["villa",19,17],
+	["wrongegg",19,9],
+	["peek",19,0],
+	["ping",19,18],
+	["lightspeed",19,14],
+	["parcel",19,1],
+	["castle",19,15,1,6,16],
+	["rearend",19,19],
 	["giggles",9,6,0],["relay",9,1],
 	["flop",1,9],["pluck",2,9],["cursor",3,11],["brake",11,6],["poweroff",14,15],
 	["flop",1],["brake",11],["pluck",6,9],["pluck",16,9],

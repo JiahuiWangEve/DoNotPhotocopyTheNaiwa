@@ -60,7 +60,7 @@ func _play(live,kind:String,ids:Array,ending:String,story:int) -> bool:
 	if kind=="flop" and actors.size()==1:actors.append(9)
 	for id in actors:
 		if int(id)<0 or int(id)>=live._tex.size() or not live._tex[int(id)]:return false
-	var prop:int={"liquid":6,"coffee":11}.get(kind,-1)
+	var prop:int={"liquid":6,"coffee":11,"belt":2}.get(kind,-1)
 	if prop>=0 and (prop>=live._props.size() or not live._props[prop]):return false
 	_running=false
 	set_process(false)

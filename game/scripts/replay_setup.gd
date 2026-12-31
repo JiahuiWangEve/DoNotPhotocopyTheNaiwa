@@ -4,7 +4,7 @@ extends RefCounted
 const Social=preload("res://scripts/social.gd")
 const Model=preload("res://scripts/model.gd")
 const MIN_CAST:={
-	"caught":1,"brake":1,"flop":1,"online":1,"giggles":1,
+	"belt":1,"caught":1,"brake":1,"flop":1,"online":1,"giggles":1,
 	"chain":3,"buffet":3,"shell":3,"dad":3,"think":4,"missing":3,
 	"foodchain":5,"overload":3,"march":4,"storm":4,"miracle":4,
 	"jailbreak":3,"pileup":3,"photobomb":3
@@ -12,6 +12,10 @@ const MIN_CAST:={
 
 static func supported(kind:String,ids:Array) -> bool:
 	if kind not in Social.TITLES or ids.size()<MIN_CAST.get(kind,2) or ids.size()>Model.MAX_ROAM_CAST:return false
+	if Social.ACTS.get(kind)==Social.Snail:
+		if ids[0]!=19:return false
+		if kind=="belt":return ids.size()==1
+		if ids[1]!=Social.PAIRS[kind][1]:return false
 	for id in ids:
 		if not (id is int or id is float) or int(id)!=id or int(id) not in Model.ACTIVE:return false
 	return true
@@ -74,7 +78,7 @@ static func start(s,kind:String,pets:Array,ending:String) -> bool:
 		"flop":
 			_at(s,a,mid+41.)
 			_at(s,pets[1],mid-123.)
-	var slot:=0 if kind in ["liquid","coffee"] else -1
+	var slot:=0 if kind in ["liquid","coffee","belt"] else -1
 	var cast:=pets.slice(0,1) if kind in ["flop","pluck"] else pets
 	if not s.social.begin(s,kind,cast,true,slot):return false
 	var e:Dictionary=s.social.active[a]

@@ -136,6 +136,7 @@ func _text(h, item:Dictionary) -> Array:
 			return [h.tx("新成员 · ","Welcome, ")+_model.name_of(item.id),
 				h.tx("已加入图鉴","Added to Family")+"   "+coins,h.tx("看图鉴","Family")]
 		"gift":
+			if item.id==_model.SNAIL:return [h.tx("时间奖励","Time reward"),h.tx("奶蜗终于爬到了！","Milky Snail finally arrived!"),h.tx("看图鉴","Family")]
 			return [h.tx("全收集奖励","Family complete"),h.tx("deepmilk 加入了奶家！","deepmilk joined the family!"),h.tx("看图鉴","Family")]
 		"repeat":
 			return [h.tx("复印完成 · ","Copied · ")+_model.name_of(item.id)+copies,coins,h.tx("看图鉴","Family")]

@@ -18,7 +18,7 @@ const MAPLE := Color("ffda9e")
 const CORAL := Color("ff8862")
 const TURQUOISE := Color("276464")
 const SHADOW := Color(0.39, 0.21, 0.13, 0.14)
-const HEIGHTS := [112, 76, 81, 93, 104, 87, 46, 75, 85, 94, 103, 78, 105, 105, 110, 97, 30, 79, 72]
+const HEIGHTS := [112, 76, 81, 93, 104, 87, 46, 75, 85, 94, 103, 78, 105, 105, 110, 97, 30, 79, 72, 72]
 const LAUGH_PAGES := [
 	preload("res://assets/laugh/laugh0.png"),
 	preload("res://assets/laugh/laugh1.png"),
@@ -56,17 +56,17 @@ const JOY_RADIUS := 184.
 var _voice_owner: Buddy
 var silent := false
 var _laugh_voice: AudioStreamPlayer
-const FACING := [-1, 1, 1, -1, -1, 1, -1, -1, 1, 1, 1, 1, -1, -1, 1, 1, -1, -1, -1]
-const BOING := [230, 315, 180, 275, 200, 264, 308, 110, 185, 218, 180, 202, 195, 295, 148, 160, 360, 165, 225]
-const HELD_ICONS := ["?", "heart", "!", "coin", "note", "?", "star", "?", "food", "!", "coin", "?", "bubbles", "heart", "star", "star", "!", "coin", "bubbles"]
-const FALL_SPEED := [1.0, 0.81, 1.06, 0.92, 0.82, 1.0, 0.85, 1.24, 1.05, 0.90, 1.34, 0.96, 0.59, 0.89, 0.36, 0.40, 0.89, 1.50, 0.66]
+const FACING := [-1, 1, 1, -1, -1, 1, -1, -1, 1, 1, 1, 1, -1, -1, 1, 1, -1, -1, -1, -1]
+const BOING := [230, 315, 180, 275, 200, 264, 308, 110, 185, 218, 180, 202, 195, 295, 148, 160, 360, 165, 225, 152]
+const HELD_ICONS := ["?", "heart", "!", "coin", "note", "?", "star", "?", "food", "!", "coin", "?", "bubbles", "heart", "star", "star", "!", "coin", "bubbles", "?"]
+const FALL_SPEED := [1.0, 0.81, 1.06, 0.92, 0.82, 1.0, 0.85, 1.24, 1.05, 0.90, 1.34, 0.96, 0.59, 0.89, 0.36, 0.40, 0.89, 1.50, 0.66, 1.14]
 const VOICES := [
 	["哈哈哈", "Ha ha!"], ["芜湖！", "Whee!"], ["别煎我", "Sunny side?"],
 	["没偷哦", "Wasn't me"], ["今天粉好", "In the pink"], ["汪！", "Woof!"],
 	["豆！", "Bean!"], ["很稳定", "Rock solid"], ["开饭啦", "Lunch!"],
 	["天亮了", "Rise!"], ["轻轻松松", "Too easy"], ["呼噜…", "Purr…"],
 	["咕噜", "Blub!"], ["听见了", "All ears"], ["准了", "Granted"],
-	["起飞", "Take off!"], ["弹射！", "Boing!"], ["值钱了", "Priceless"], ["服务器繁忙", "Server busy"]
+	["起飞", "Take off!"], ["弹射！", "Boing!"], ["值钱了", "Priceless"], ["服务器繁忙", "Server busy"], ["在赶了", "On my way"]
 ]
 const PROP_SAYS := [
 	["躺一会儿", "Five more…"], ["再来！", "Again!"], ["有氧摸鱼", "Cardio!"],
@@ -121,6 +121,7 @@ class Buddy:
 	var inverse_mass := 1.0
 	var impact_cooldown := 0.0
 	var impact_count := 0
+	var retreat:=0.
 	var hard_landing := false
 	var idle_age:float = -1.0
 	var idle_span:float = 0.0
@@ -264,7 +265,7 @@ func setup(pet_textures: Array, prop_textures: Array, _printer_texture: Texture2
 	_tex = pet_textures
 	_poses = _tex[0].get_meta("extra_poses", {}) if not _tex.is_empty() and _tex[0] else {}
 	_alpha_cache=masks.duplicate()
-	for frame in _poses.get("cat_turn",[]): _bitmap(frame)
+	for frame in _poses.get("cat_turn",[])+_poses.get("snail",[]): _bitmap(frame)
 	for image in pet_textures + expressions + LAUGH_PAGES + [PUP_LAUGH] + prop_textures:
 		if image: _bitmap(image)
 	_props = prop_textures
@@ -1373,6 +1374,7 @@ func _update_moods(dt:float) -> void:
 	# many steps, which must not multiply a social or animation trigger.
 	for b in _buddies:
 		var mood:=b.mood
+		b.retreat=maxf(0.,b.retreat-dt)
 		mood.tick(dt,_quiet)
 		if mood.mode!="angry" or _quiet:b.relay_until=0.
 		if social.active.has(b): continue
@@ -2243,7 +2245,7 @@ func _passing(a:Buddy,b:Buddy) -> bool:
 
 
 func _contact_moods(a:Buddy,b:Buddy,contacts:Dictionary) -> void:
-	if a.trait_id in [Temper.Trait.NORMAL,Temper.Trait.HOTHEADED] or b.trait_id in [Temper.Trait.NORMAL,Temper.Trait.HOTHEADED]:
+	if a.id==19 or b.id==19 or a.trait_id in [Temper.Trait.NORMAL,Temper.Trait.HOTHEADED] or b.trait_id in [Temper.Trait.NORMAL,Temper.Trait.HOTHEADED]:
 		# Stable even when the two bodies trade places or share a species.
 		var x:=a.get_instance_id()
 		var y:=b.get_instance_id()
@@ -2252,6 +2254,7 @@ func _contact_moods(a:Buddy,b:Buddy,contacts:Dictionary) -> void:
 		contacts[key]=true
 		if first:
 			for pet:Buddy in [a,b]:
+				if pet.id==19 and pet.retreat<=0.:pet.retreat=1.05
 				if pet.mood.mode not in ["calm","happy"]:continue
 				var hot:=pet.trait_id==Temper.Trait.HOTHEADED
 				if not hot and pet.trait_id!=Temper.Trait.NORMAL:continue
@@ -2510,6 +2513,10 @@ func _pursue(b:Buddy,dt:float,previous:Vector2,sleeper:Buddy=null) -> void:
 			if d<nearest:
 				nearest=d
 				aim=point
+	if nearest==INF and b.id==19 and b.impact_cooldown<=0.:
+		if absf(b.x-_fit_x(b,b.x+b.direction*8.))<1.:b.direction=-b.direction
+		aim=center+Vector2(b.direction*150.,0.)
+		nearest=150.*150.
 	if nearest==INF:
 		b.vx=0.
 		b.roll=move_toward(b.roll,0.,dt*8.)
@@ -2518,7 +2525,8 @@ func _pursue(b:Buddy,dt:float,previous:Vector2,sleeper:Buddy=null) -> void:
 		var goal:=Vector2(_fit_x(b,aim.x),clampf(aim.y+b.size.y*.5+b.y,_top_edge(b),_ground) if _roam else _ground)
 		var direction:=here.direction_to(goal)
 		var speed:=clampf(Vector2(_width,_height).length()*.16,240.,420.)
-		var travel:=minf(speed,maxf(0.,previous.dot(direction))+1250.*dt)*dt
+		if b.id==19:speed*=1.55
+		var travel:=minf(speed,maxf(0.,previous.dot(direction))+(2250. if b.id==19 else 1250.)*dt)*dt
 		var next:=here.move_toward(goal,travel)
 		var delta:=next-here
 		if absf(direction.x)>.08:b.direction=1 if direction.x>0. else -1
@@ -2575,7 +2583,7 @@ func _live(b: Buddy, dt: float) -> void:
 	var lower := minf(old_x, left)
 	var upper := maxf(old_x, right)
 	var sleeper:=_sleeper(b) if _is_runner(b) and b.motion<=0. else null
-	var chase:=(_roam or sleeper!=null) and b.mood.mode=="angry" and b.prop<0 and not _quiet and ai<0 and b.motion<=0.
+	var chase:=(_roam or sleeper!=null or b.id==19) and b.mood.mode=="angry" and b.prop<0 and not _quiet and ai<0 and b.motion<=0.
 	if not chase and b.id not in [2,6] and b.roll!=0.:
 		b.roll=move_toward(b.roll,0.,dt*8.)
 	if ai>=0 and b.motion<=0.:
@@ -2647,6 +2655,7 @@ func _live(b: Buddy, dt: float) -> void:
 		if b.mood.mode=="angry": speed=maxf(93.,speed*1.95)
 		elif b.mood.mode=="happy": speed*=1.18
 		if _roam and b.id not in [7,17]:speed*=1.6
+		if b.id==19:speed*=.34*(1.+.57*sin(b.step*1.9))
 		if b.prop >= 0:
 			speed = clampf(distance * 1.28, 112. if _roam else 85., 260. if _roam else 128.)
 		if _roam:
@@ -2704,6 +2713,16 @@ func _live(b: Buddy, dt: float) -> void:
 			var j := _visitor_slot(b)
 			if j >= 0:
 				b.direction = 1 if b.prop==2 or (b.prop!=7 and _prop_boxes[j].get_center().x>b.x) else -1
+				if b.id==19 and b.prop==2 and social.enabled and not _quiet and _scene<0:
+					var visit:=b.use_time
+					b.prop=-1
+					b.use_time=0.
+					if social.begin(self,"belt",[b],true,j):
+						b.prop_slot=-1
+						b.message_time=0.
+						return
+					b.prop=2
+					b.use_time=visit
 				if b.prop in [2,7]:
 					b.vy = 0.0
 					b.y = 0.0
@@ -3095,7 +3114,7 @@ func _pose(b: Buddy) -> void:
 			rise=12.+7.*sin(wave)
 			sway=-b.direction*.125*cos(wave)
 			if fposmod(t,9.)<1.25:b.icon="bubbles"
-		elif moving and b.id not in [2, 6, 7, 12, 14, 15, 16, 17]:
+		elif moving and b.id not in [2, 6, 7, 12, 14, 15, 16, 17, 19]:
 			rise = absf(sin(b.step)) * 4.0
 			sway = cos(b.step) * 0.065
 		elif b.activity == 1:
@@ -3194,6 +3213,7 @@ func _pose(b: Buddy) -> void:
 		var strain:=b.squeeze+.10*crawl*sin(wave-.6)
 		b.squish=Vector2(1./sqrt(1.-strain),1.-strain)
 		b.lean+=.088*b.direction*crawl*cos(wave)
+	if b.id==19 and _poses.has("snail"):social.Snail.natural(self,b,moving)
 	if social.active.has(b):social.pose(self,b)
 	var size := _art_size(b)
 	var c := absf(cos(b.lean))
@@ -3400,7 +3420,7 @@ func _draw() -> void:
 	if _dragging and _held != null and nursery_box.has_area():
 		var hot:=nursery_box.has_point(get_local_mouse_position())
 		var label:=("Set source" if _english else "松开设为原稿") if hot else ("Drop here" if _english else "拖到这里复印")
-		if _held.id==18:
+		if _held.id in [18,19]:
 			label="Drop to clone" if _english else "松开原样复印"
 		elif partner_id>=0:
 			var slot:="B" if drop_slot==1 else "A"
@@ -3513,7 +3533,7 @@ func _draw_actor(b: Buddy) -> void:
 		tint.g=.5
 	if b == _held and _dragging:
 		tint.a = 0.92
-	if b.lid>0.0 and b.frame==_tex[b.id] and tint.r>0.9:
+	if b.id!=19 and b.lid>0.0 and b.frame==_tex[b.id] and tint.r>0.9:
 		tint=Color(0.2,b.id/255.0,b.lid,tint.a)
 	_focus_motes(b,size)
 	if b.id in [14, 17] and not _quiet and social.active.get(b,{}).get("kind","") not in ["charge","blackout","poweroff"]:

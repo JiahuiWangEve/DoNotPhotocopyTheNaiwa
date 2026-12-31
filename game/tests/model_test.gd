@@ -35,7 +35,7 @@ func _init() -> void:
 	for pass_no in m.BREEDABLE.size():
 		for row in m.PAIRS:
 			if row[0] in reachable and row[1] in reachable and row[2] not in reachable:reachable.append(row[2])
-	check(reachable.size()==14 and m.BREEDABLE.size()==14 and m.ACTIVE.size()==15,"14 breedable species and one collection reward")
+	check(reachable.size()==14 and m.BREEDABLE.size()==14 and m.ACTIVE.size()==16,"14 breedable species plus two independent rewards")
 	var combinations:=0
 	for i in m.BREEDABLE:
 		for j in m.BREEDABLE:
@@ -141,7 +141,7 @@ func _test_pairs():
 		if i>0:check(m.next_pair(),"can auto suggest")
 		m.tick(m.duration())
 		if m.data.tried.size()==m.PAIRS.size():break
-	check(m.data.tried.size()==m.PAIRS.size() and m.ACTIVE.all(func(id):return m.data.counts[id]>0),"all pairs achievable through next suggestion")
+	check(m.data.tried.size()==m.PAIRS.size() and m.ACTIVE.all(func(id):return id==m.SNAIL or m.data.counts[id]>0),"all pairs achievable through next suggestion")
 	var old:=Model.new()
 	old._restore({"version":1,"coins":902,"total":15,"counts":[7,1,4,1,0,0,0,2],"recipes":[[0,0],[0,2],[0,1]],"level":2,"source":7,"mode":6,"progress":415.5,"ui":{"cast":[7,7,2]}})
 	check(old.data.version==Model.SAVE_VERSION and old.migrated and old.data.counts[9]==1 and old.data.counts[7]==2,"legacy chicken, existing family")
@@ -150,7 +150,7 @@ func _test_pairs():
 	var legacy:=Model.new()
 	legacy._restore({"version":2,"counts":[1,2,1,1,2,2,2,1,3,5,1,1,1,3,1,6,1,1],"source":4,"partner":8,"last_id":10,"tried":{"0/9":true,"8/10":true,"7/7":true,"5/7":true}})
 	check(legacy.data.source==0 and legacy.data.partner==9 and legacy.data.last_id==0,"retired parent fallback")
-	check(legacy.data.tried=={"0/9":true,"7/7":true} and legacy.ACTIVE.all(func(id):return legacy.data.counts[id]>0),"only active recipes, 14 pets plus reward")
+	check(legacy.data.tried=={"0/9":true,"7/7":true} and legacy.ACTIVE.all(func(id):return id==legacy.SNAIL or legacy.data.counts[id]>0),"only active recipes, 14 pets plus reward")
 	for id in [4,8,10,12]:
 		check(legacy.data.counts[id]==0 and not legacy.set_pair(id,9) and legacy.suggest(id,id)==-1,"retired pet %d"%id)
 
@@ -208,7 +208,7 @@ func _test_collection_paths() -> void:
 			m.tick(60.)
 			minutes+=1
 			if d.total!=previous and d.total<collected:m.next_pair()
-		check(m.ACTIVE.all(func(id):return d.counts[id]==1),"all members collected without a repeat")
+		check(m.ACTIVE.all(func(id):return id==m.SNAIL or d.counts[id]==1),"all members collected without a repeat")
 		check(charges==(6 if use_rush else 0),"expected number of rush charges")
 		var wallet:int=d.coins
 		var store_time:=minutes

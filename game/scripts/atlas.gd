@@ -112,6 +112,17 @@ func setup():
 			17: pets.append(_sprite(sheet.get_region(CELLS[7]),true,true))
 			_: pets.append(_sprite(sheet.get_region(CELLS[i]),true))
 	pets.append(_sprite(load("res://assets/deepmilk.png").get_image(),false))
+	# Shared poses. Keep each foot on the same baseline.
+	var snails:Image=load("res://assets/milksnail.png").get_image()
+	var snail_frames:=[]
+	for i in 30:
+		var tile_rect:=Rect2i(i%5*360,i/5*256,360,256)
+		if i in [19,20]:tile_rect=Rect2i(tile_rect.position+Vector2i(98,79),Vector2i(176,176))
+		var pose:=snails.get_region(tile_rect)
+		pose.fix_alpha_edges()
+		pose.generate_mipmaps()
+		snail_frames.append(ImageTexture.create_from_image(pose))
+	pets.append(snail_frames[0])
 	var glance:Image=load("res://assets/glance.png").get_image()
 	var half:=glance.get_width()/2
 	poses_by_name={
@@ -163,6 +174,7 @@ func setup():
 		[Rect2(78,333,76,18.5),Rect2(201,333,75,18.5)],
 		[Vector2i(77,115),Vector2i(166,57)])
 	# A stage may also run independently, e.g. the snapshot renderer.
+	poses_by_name.snail=snail_frames
 	pets[0].set_meta("extra_poses",poses_by_name)
 	for i in 12:
 		props.append(load("res://assets/props/desk3d.png" if i==7 else "res://assets/props/%d3d.png" % i))

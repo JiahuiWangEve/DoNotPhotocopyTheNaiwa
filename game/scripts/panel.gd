@@ -248,7 +248,7 @@ func _metrics():
 	panel_y=roundi(r.position.y)
 	# Keep the same layout throughout a corner drag. Larger monitors use
 	# the two-column Family and Album even before the panel is maximized.
-	wide_page=page in [2,4] and (windows.maximized or windows.area.x>=1840. and windows.area.y>=1148.)
+	wide_page=page==2 or page==4 and (windows.maximized or windows.area.x>=1840. and windows.area.y>=1148.)
 	# Page changes must not move the sidebar, title buttons or window grips.
 	panel_zoom=minf(r.size.x/864.,r.size.y/506.)
 	panel_size=windows.PANEL
@@ -337,7 +337,6 @@ func _draw():
 			match page:
 				0:_copier()
 				1:_focus()
-				2:_family()
 				3:_shop()
 				4:Wide.album(self,body_area)
 				6:_options()
@@ -642,7 +641,7 @@ func _select_parent():
 	var cloning:bool=d.mode==0
 	label(tx("选择原稿","Pick original") if cloning else tx("选择亲本 ","Pick parent ")+slot,354,46,16,GREEN,185,true,true)
 	well(Rect2(205,78,625,314),Color("ebdcc2"),15)
-	var pool:Array=model.ACTIVE if cloning and d.counts[model.REWARD]>0 else model.BREEDABLE
+	var pool:Array=model.ACTIVE if cloning and (d.counts[model.REWARD]>0 or d.counts[model.SNAIL]>0) else model.BREEDABLE
 	var columns:=8 if pool.size()>14 else 7
 	var stride:=76 if columns==8 else 87
 	for slot_index in pool.size():
@@ -759,112 +758,6 @@ func _focus():
 
 func active_cast()->Array:
 	return cfg.cast.slice(0,cfg.limit)
-
-func _reward_card(active:Array):
-	var id:int=model.REWARD
-	var known:bool=d.counts[id]>0
-	var key:="pet%d"%id
-	var r:=Rect2(735,85,87,255)
-	var tint:=Color("ffcf75") if family_pick==id else WHITE
-	if selected==id or hover==key:
-		keycap(r,tint,hover==key,13)
-	else:
-		well(r,Color("f6dc9e") if known else Color("e3d2b2"),13)
-	ico("star",779,130,20,Color("a96818") if known else SOFT)
-	label(tx("全收集","Collection"),737,154,13,INK,83,true,true)
-	if known:
-		shadow(779,240,34,5.)
-		art(atlas.pets[id],Rect2(740,174,77,64))
-		label(model.name_of(id),737,257,14,INK,83,true,true)
-	else:
-		_unknown_pet(779,209,42)
-	if not known:
-		label("%d / %d"%[discovered(true).size(),model.BREEDABLE.size()],737,293,13,SOFT,83,true,true)
-	elif id in active:
-		box(Rect2(764,283,29,17),LCD,7)
-		label("×%d"%active.count(id),764,291,11,GLOW,29,true,true)
-	action(key,r)
-
-func _family():
-	var active:=active_cast()
-	label(tx("桌上 %d/%d","Desk %d/%d")%[active.size(),cfg.limit],341,46,14,SOFT,96,true,true)
-	well(Rect2(205,78,625,274),Color("ebdcc2"),15)
-	for slot_index in model.BREEDABLE.size():
-		var i:int=model.BREEDABLE[slot_index]
-		var x:int=212+(slot_index%7)*74
-		var y:int=84+(slot_index/7)*132
-		var rect:=Rect2(x,y,70,125)
-		var key:="pet%d"%i
-		var known:bool=d.counts[i]>0
-		var chosen:bool=selected==i
-		var n:int=active.count(i)
-		if chosen or hover==key:
-			var tint:=Color("ffcf75") if family_pick==i else Color("f8e8c6")
-			keycap(rect,tint if chosen else WHITE,false,12)
-		if known:
-			var h:float = {1:58.,6:41.,16:29.}.get(i,75.)
-			h=minf(h,62.*atlas.pets[i].get_height()/atlas.pets[i].get_width())
-			shadow(x+35,y+94,26,4.5)
-			art(atlas.pets[i],Rect2(x+4,y+95-h,62,h))
-			label(model.name_of(i),x+1,y+109,13,INK,68,true,chosen)
-		else:
-			_unknown_pet(x+35,y+57,42)
-		if n>0:
-			box(Rect2(x+37,y+4,29,17),LCD,7)
-			label("×%d"%n,x+37,y+12,11,GLOW,29,true,true)
-		if i in model.HIDDEN: ico("star",x+13,y+15,13,Color("aa7023"))
-		action(key,rect)
-	_reward_card(active)
-	var got:bool=d.counts[selected]>0
-	var reward:bool=selected==model.REWARD
-	var mystery := tx("隐藏成员","Secret") if selected in model.HIDDEN else tx("尚未发现","Undiscovered")
-	if reward:mystery=model.hint(selected)
-	var show_traits:bool=got and (model.has_trait(selected,1) or model.has_trait(selected,2) or model.has_trait(selected,3))
-	label("No.%02d   "%model.ACTIVE.find(selected)+(model.name_of(selected) if got else mystery),210,381,18,INK,127 if show_traits else 188,false,true)
-	if got:
-		btn("family_traits",Rect2(584,367,55,28),tx("选性格","Traits"),MINT,INK,"",13)
-		if show_traits:
-			var x:=584
-			for t in [3,2,1,0]:
-				if not model.has_trait(selected,t):continue
-				x-=61
-				var n:=_variant_count(t)
-				btn("variant%d"%t,Rect2(x,367,56,28),"%s %d"%[model.trait_name(t),n],WHITE if n else PAPER,INK if n else SOFT,"",12)
-		label(model.bio(selected),210,407,14,INK,425)
-		var count:int=active.count(selected)
-		label(tx("初见 %s    ·    互动 %d 次","Met %s    ·    Taps %d")%[d.seen[selected],d.touches[selected]],210,432,13,SOFT,427)
-		var origin:String=model.hint(selected) if reward else tx("繁育配方   ","Parents   ")+model.hint(selected)
-		label(origin,210,456,13,GREEN,409)
-		if cfg.limit==1 and count==0:
-			btn("pin",Rect2(656,373,171,38),tx("替换出场","Swap pet"),SUN)
-		else:
-			var capacity:int=d.counts[selected]-count
-			var full:bool=active.size()>=cfg.limit
-			btn("cast_remove",Rect2(656,373,38,36),"",PAPER,INK if count>0 else SOFT,"minus")
-			var caption:=tx("出场","On desk")
-			var amount:="%d/%d"%[count,d.counts[selected]]
-			var status:=caption+" "+amount
-			if bold.get_string_size(status,HORIZONTAL_ALIGNMENT_LEFT,-1,12).x<=87.:
-				label(status,698,391,14,INK,87,true,true)
-			else:
-				label(caption,698,383,12,INK,87,true,true)
-				label(amount,698,399,13,INK,87,true,true)
-			btn("cast_add",Rect2(789,373,38,36),"",PAPER if full or capacity<=0 else SUN,SOFT if full or capacity<=0 else INK,"plus")
-		if reward:
-			btn("clone_reward",Rect2(656,425,171,38),tx("原样复印","Clone"),SUN)
-		else:
-			btn("use",Rect2(656,425,80,38),tx("亲本 A","Slot A"))
-			btn("use_b",Rect2(746,425,81,38),tx("亲本 B","Slot B"))
-	elif reward:
-		label(tx("集齐 %d 种奶家人后自动加入。","Joins automatically once you collect all %d species.")%model.BREEDABLE.size(),210,423,16,GREEN,580)
-	else:
-		label(tx("繁育线索","Parents"),210,412,15,SOFT,245)
-		label(model.hint(selected),210,444,17,GREEN,425,false,true)
-		var pair:Array=model.route_for(selected)
-		if not pair.is_empty() and model.can_pair(pair[0],pair[1]):
-			btn("try_clue",Rect2(656,407,171,40),tx("试试这对","Load pair"),SUN)
-		else:
-			label(tx("先找到这两位","Find both parents first"),656,425,14,SOFT,171,true)
 
 func _shop():
 	btn("shop_scenes",Rect2(205,80,147,36),tx("场景","Scenes"),SUN if shop_tab==Shop.SCENES else WHITE)

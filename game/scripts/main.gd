@@ -25,6 +25,7 @@ var taking_shot := false
 var _pending_photos:={}
 var session_generation := 0
 var reward_notice := false
+var reward_actor:=18
 var desk_width := 864
 var tray_pid := -1
 var tray_front := false
@@ -491,7 +492,16 @@ func _restore_cast(offline:int):
 func _welcome_reward()->bool:
 	# The award is already in the collection. Auto-show follows the same
 	# preference as other new arrivals, including on a returning save.
+	if model.snail_pending:
+		model.snail_pending=false
+		reward_actor=model.SNAIL
+		reward_notice=true
+		var added:=_print_cast(model.SNAIL,true)
+		if not model.reward_pending:return added
+		model.reward_pending=false
+		return _print_cast(model.REWARD,true) or added
 	if not model.reward_pending:return false
+	reward_actor=model.REWARD
 	model.reward_pending=false
 	reward_notice=true
 	return _print_cast(model.REWARD,true)
@@ -603,7 +613,7 @@ func _pin(id:int):
 func _put_parent(id:int,slot:int):
 	if slot==0:
 		if not model.set_job(id,d.partner,d.mode):return
-	elif not model.set_pair(0 if d.source==model.REWARD else d.source,id):return
+	elif not model.set_pair(0 if d.source not in model.BREEDABLE else d.source,id):return
 	next_parent=1-slot if d.mode==1 else 0
 	selecting=-1
 	recipe_page=-1
@@ -611,7 +621,7 @@ func _put_parent(id:int,slot:int):
 
 func _use(id:int):
 	if id not in model.ACTIVE or d.counts[id]<=0:return
-	if id==model.REWARD or d.mode==0:
+	if id not in model.BREEDABLE or d.mode==0:
 		if not model.set_job(id,d.partner,0):return
 		next_parent=0
 		selected=id
@@ -890,7 +900,7 @@ func _process(delta):
 	note_time-=delta
 	if not minimized and reward_notice and note_time<=0 and not dock_hidden() and d.phase not in ["focus","extra"] and not reset_pending and trait_target<0:
 		reward_notice=false
-		stage.celebrate(model.REWARD)
+		stage.celebrate(reward_actor)
 		queue_redraw()
 	if refresh_time<=0:
 		refresh_time=0.25
@@ -1443,14 +1453,14 @@ func _activate(id:String,shift:=false):
 	if id.begins_with("pg"):
 		_goto(int(id.substr(2)))
 	elif id in ["md0","md1"]:
-		var source:int=0 if id=="md1" and d.source==model.REWARD else d.source
+		var source:int=0 if id=="md1" and d.source not in model.BREEDABLE else d.source
 		model.set_job(source,d.partner,int(id.right(1)))
 		next_parent=0
 	elif id.begins_with("parent"):
 		selecting=int(id.right(1))
 	elif id.begins_with("choose"):
 		var c:=int(id.substr(6))
-		if c not in model.ACTIVE or (c==model.REWARD and d.mode!=0):return
+		if c not in model.ACTIVE or (c not in model.BREEDABLE and d.mode!=0):return
 		if d.counts[c]>0:_put_parent(c,selecting)
 		else:
 			selected=c
@@ -1605,7 +1615,7 @@ func _activate(id:String,shift:=false):
 					next_parent=0
 					_goto(0)
 			"clone_reward":
-				if selected==model.REWARD:_use(selected)
+				if selected not in model.BREEDABLE:_use(selected)
 			"use","use_b":
 				if selected not in model.BREEDABLE:return
 				if id=="use":

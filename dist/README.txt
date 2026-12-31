@@ -1,5 +1,5 @@
 Milkyfrog   /   Please Don't Photocopy Milkyfrog
-Windows x64, version 1.10.4
+Windows x64, version 1.11.0
 
 Extract the entire archive and open Milkyfrog.exe. Keep MilkyDesk.exe beside it for click-through in empty areas, the system tray and the startup shortcut. No installation or internet connection is needed. Choose EN at the bottom of the sidebar for English.
 
@@ -11,7 +11,9 @@ Hover over the portrait ring on the widget to check the time left. Click it to o
 
 Choose Try a new pair to look for a new species. Recipes lists 20 pairings across 14 species. Unlisted pairs produce a copy of either parent. Choose Clone for an exact copy.
 
-Collect all 14 species to receive your first deepmilk, including on existing saves. To make another, drag deepmilk onto the progress ring or select it in Family and choose Clone. It cannot breed with other species. Try clicking it when happy.
+Finish 20 one-hour jobs to meet Milky Snail. Offline progress and focus bonuses count. Intro jobs, paid rushes and debug-accelerated jobs do not. Existing saves keep their collection and start this counter from zero. Check the last slot in Family for progress. Use Clone for more snails. Try pairing a snail with the rabbit or using the treadmill to see two of its 15 new encounters.
+
+Collect all 14 regular species to receive your first deepmilk, including on existing saves. To make another, drag deepmilk onto the progress ring or select it in Family and choose Clone. It cannot breed with other species. Try clicking it when happy.
 
 Your first three discoveries take one minute each. The next three take 10, 20 and 30 minutes. Later discoveries, repeats and clones take one hour each. Short and hour-long jobs keep separate progress when you change parents.
 
