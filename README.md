@@ -107,3 +107,18 @@
 用 Godot 4.6.3 标准版导入 [game/project.godot](game/project.godot)，按 F5 运行。构建完整 Windows 版还需要同版本的导出模板和 MinGW-w64。详见[构建与测试](开发说明.md#构建)。
 
 这是表情包同人游戏，部分素材、代码和文字使用了 AI 辅助制作。[引擎及第三方许可](dist/Godot-LICENSES.txt)。
+
+## 使用许可
+
+本项目的代码和美术素材分别授权。两份许可均允许非商业二创，均不要求公开衍生项目的源码。
+
+| 内容 | 适用许可 |
+| --- | --- |
+| 本项目原创的游戏代码、Windows 桌面助手和开发工具 | [PolyForm Noncommercial 1.0.0](LICENSE) |
+| 本项目有权授权的原创美术、贴图和动画 | [CC BY-NC 4.0 署名－非商业性使用](LICENSE-ASSETS)（[中文说明](https://creativecommons.org/licenses/by-nc/4.0/deed.zh-hans)） |
+
+分发代码或程序时，请附上 PolyForm 许可原文或其网址，并保留原有的必需声明。分享上述原创素材时，请注明作者、作品名和来源，附上许可链接，并标明所做的修改。
+
+素材署名示例：《[请勿复印奶蛙 · Milkyfrog](https://github.com/JiahuiWangEve/DoNotPhotocopyTheNaiwa)》／JiahuiWangEve，采用 [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/)，已调整尺寸。
+
+**第三方内容**不在上述授权范围内，包括原表情包、视频、GIF、笑声以及改编素材中属于原作者的部分。使用这些内容前请另行确认授权。Godot 引擎及其依赖沿用[各自的许可](dist/Godot-LICENSES.txt)。

@@ -97,3 +97,14 @@ Enable Debug speed in Settings → More settings or press F6 with the game in fo
 Reset save followed by Erase all progress permanently deletes progress, history, album photos and the old save backup. You keep your active desktop scene and lose other purchases. Copy important photos elsewhere first. Press Esc to cancel before confirming. Preferences and debug speed stay in place. Breeding pauses until you press Play.
 
 Fan project using supplied Milkyfrog meme art. Some full bodies and poses were completed with generative AI. AI assistance was used for development and writing. Built with Godot Engine. See Godot-LICENSES.txt for engine notices.
+
+Licenses
+
+Original project code is licensed under PolyForm Noncommercial 1.0.0.
+https://polyformproject.org/licenses/noncommercial/1.0.0
+
+Original artwork, textures and animations that the project has the right to license are available under CC BY-NC 4.0. Credit JiahuiWangEve, link to Milkyfrog and the license, and indicate changes.
+https://creativecommons.org/licenses/by-nc/4.0/
+
+Third-party rights in memes, videos, GIFs, audio and adaptations are excluded. See Godot-LICENSES.txt for the engine and its dependencies.
+https://github.com/JiahuiWangEve/DoNotPhotocopyTheNaiwa
