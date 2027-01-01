@@ -1,0 +1,82 @@
+extends RefCounted
+## One staged individual. Species IDs are persisted separately.
+const Temper=preload("res://scripts/temper.gd")
+var mood := Temper.new()
+var trait_id:int=Temper.Trait.NORMAL
+var nap_after_crawl:=false
+# The rectangle only culls pairs. Pixel tests use the current drawn frame.
+var collider := Rect2()
+var alpha: BitMap
+var pixel_region := Rect2()
+var to_pixel := Transform2D.IDENTITY
+var frame: Texture2D
+var tint:=Color.WHITE
+var caught_on_phone:=false
+var relay_until:=0.
+var relay_hops:=0
+var previous_x := 0.0
+var inverse_mass := 1.0
+var impact_cooldown := 0.0
+var impact_count := 0
+var retreat:=0.
+var hard_landing := false
+var idle_age:float = -1.0
+var idle_span:float = 0.0
+var next_idle := 0.
+var fallen := 0.
+var topple := false
+var squish := Vector2.ONE
+var squeeze := 0.
+var squeeze_speed := 0.
+var bless_in := 0.
+var trick_origin := 0.0
+var trick_destination := 0.0
+var leap_rates := Vector2.ONE
+var trick_turn := 1
+var laugh_time := -1.0
+var joy_laugh := false
+var laugh_offset := 0.0
+var jump_offset := 0.0
+var id: int
+var x := 0.0
+var home := 0.0
+var y := 0.0 # height above the work surface
+var vx := 0.0
+var vy := 0.0
+var target := 0.0
+# Height above the floor remains independent of movement across the desktop.
+var floor_y := -1.
+var goal_y := -1.
+var pace_y := 0.
+var drift_y := 0.
+var wait := 0.0
+var direction := 1
+var phase := 0.0
+var step := 0.0
+var next_hop := 0.0
+var reaction := 0.0
+var landing := 0.0
+var motion := 0.0
+var spin := 0.0
+var angle := 0.0
+var roll := 0.0
+var prop := -1
+var prop_slot := -1
+var use_time := 0.0
+var activity := 0
+var celebrating := 0.0
+var message := ""
+var message_time := 0.0
+var box := Rect2()
+var size := Vector2.ZERO
+var center := Vector2.ZERO
+var zoom := 1.0
+var lean := 0.0
+var flip := false
+var mirror := false
+var above := 0.0
+var sleep := false
+var focus_age := 0.0
+var focus_weight := 0.0
+var lid := 0.0
+var icon := ""

@@ -103,86 +103,8 @@ const MAX_CAST := preload("res://scripts/model.gd").MAX_CAST
 const MAX_ROAM_CAST := preload("res://scripts/model.gd").MAX_ROAM_CAST
 const MAX_FURNITURE := preload("res://scripts/model.gd").MAX_FURNITURE
 
-class Buddy:
-	var mood := Temper.new()
-	var trait_id:int=Temper.Trait.NORMAL
-	var nap_after_crawl:=false
-	# The rectangle only culls pairs. Pixel tests use the current drawn frame.
-	var collider := Rect2()
-	var alpha: BitMap
-	var pixel_region := Rect2()
-	var to_pixel := Transform2D.IDENTITY
-	var frame: Texture2D
-	var tint:=Color.WHITE
-	var caught_on_phone:=false
-	var relay_until:=0.
-	var relay_hops:=0
-	var previous_x := 0.0
-	var inverse_mass := 1.0
-	var impact_cooldown := 0.0
-	var impact_count := 0
-	var retreat:=0.
-	var hard_landing := false
-	var idle_age:float = -1.0
-	var idle_span:float = 0.0
-	var next_idle := 0.
-	var fallen := 0.
-	var topple := false
-	var squish := Vector2.ONE
-	var squeeze := 0.
-	var squeeze_speed := 0.
-	var bless_in := 0.
-	var trick_origin := 0.0
-	var trick_destination := 0.0
-	var leap_rates := Vector2.ONE
-	var trick_turn := 1
-	var laugh_time := -1.0
-	var joy_laugh := false
-	var laugh_offset := 0.0
-	var jump_offset := 0.0
-	var id: int
-	var x := 0.0
-	var home := 0.0
-	var y := 0.0 # height above the work surface
-	var vx := 0.0
-	var vy := 0.0
-	var target := 0.0
-	# Height above the floor remains independent of movement across the desktop.
-	var floor_y := -1.
-	var goal_y := -1.
-	var pace_y := 0.
-	var drift_y := 0.
-	var wait := 0.0
-	var direction := 1
-	var phase := 0.0
-	var step := 0.0
-	var next_hop := 0.0
-	var reaction := 0.0
-	var landing := 0.0
-	var motion := 0.0
-	var spin := 0.0
-	var angle := 0.0
-	var roll := 0.0
-	var prop := -1
-	var prop_slot := -1
-	var use_time := 0.0
-	var activity := 0
-	var celebrating := 0.0
-	var message := ""
-	var message_time := 0.0
-	var box := Rect2()
-	var size := Vector2.ZERO
-	var center := Vector2.ZERO
-	var zoom := 1.0
-	var lean := 0.0
-	var flip := false
-	var mirror := false
-	var above := 0.0
-	var sleep := false
-	var focus_age := 0.0
-	var focus_weight := 0.0
-	var lid := 0.0
-	var icon := ""
+const Buddy=preload("res://scripts/buddy.gd")
+const Contact=preload("res://scripts/alpha_contact.gd")
 
 var last_story := -1
 # Species IDs go in the save. The camera needs the actual individuals,
@@ -666,6 +588,7 @@ func _bitmap(texture:Texture2D) -> BitMap:
 		if image.is_compressed(): image.decompress()
 		var mask:=BitMap.new()
 		mask.create_from_image_alpha(image,0.42)
+		Contact.index(mask,image)
 		_alpha_cache[texture]=mask
 	return _alpha_cache[texture]
 
@@ -1842,7 +1765,7 @@ func _simulate(dt:float, laugh_delta:float) -> void:
 		if _scene==0 and b!=_held and not b in _actors:
 			_actors.append(b)
 			_marks.append(b.x)
-		if b.id in [0,5] and not social.active.has(b):_sync_joy_laugh(b)
+		if (b.id==0 or b.id==5) and not social.active.has(b):_sync_joy_laugh(b)
 		if b.laugh_time>=0:
 			if not b.joy_laugh:b.laugh_time+=laugh_delta
 			if b.joy_laugh or (b.laugh_time<(PUP_DURATION if b.id==5 else LAUGH_DURATION) and b.id in [0,5]):
@@ -1894,6 +1817,7 @@ func _avoid_dock(b:Buddy) -> void:
 
 
 func _group_jump(b:Buddy, dt:float):
+	if _scene!=0 and b.jump_offset==0.:return
 	var lift:=0.0
 	if _scene==0 and b!=_held:
 		# Four synchronous ballistic hops. One clock for everyone, even a
@@ -2101,61 +2025,7 @@ func _hit_flash(point:Vector2) -> void:
 
 
 func _alpha_contact(a:Buddy,b:Buddy,cutoff:=INF,vertical:=false)->Vector3:
-	# Positive X is the horizontal distance to separate the two touching
-	# opaque runs. Y/Z mark a real contact pixel for the impact sparks.
-	if not a.collider.intersects(b.collider) or a.alpha==null or b.alpha==null:
-		return Vector3.ZERO
-	var ca:=a.collider
-	var cb:=b.collider
-	var ta:=a.to_pixel
-	var tb:=b.to_pixel
-	if vertical:
-		# The same opaque-run test works along screen Y by swapping scan axes.
-		ca=Rect2(Vector2(ca.position.y,ca.position.x),Vector2(ca.size.y,ca.size.x))
-		cb=Rect2(Vector2(cb.position.y,cb.position.x),Vector2(cb.size.y,cb.size.x))
-		ta=Transform2D(ta.y,ta.x,ta.origin)
-		tb=Transform2D(tb.y,tb.x,tb.origin)
-	var area:=ca.intersection(cb)
-	var x0:=ceili(area.position.x-0.5)
-	var x1:=ceili(area.end.x-0.5)
-	if x1<=x0: return Vector3.ZERO
-	var result:=Vector3.ZERO
-	var ma:=a.alpha
-	var mb:=b.alpha
-	var ra:=a.pixel_region
-	var rb:=b.pixel_region
-	var outer_a:=ceili(ca.end.x-0.5)
-	var outer_b:=ceili(cb.position.x-0.5)
-	for y in range(ceili(area.position.y-0.5),ceili(area.end.y-0.5)):
-		var origin:=Vector2(x0+0.5,y+0.5)
-		var pa:=ta*origin
-		var pb:=tb*origin
-		var x:=x0
-		while x<x1:
-			if ra.has_point(pa) and ma.get_bit(floori(pa.x),floori(pa.y)) and rb.has_point(pb) and mb.get_bit(floori(pb.x),floori(pb.y)):
-				# Search only the two contacting runs. Empty holes and separate
-				# limbs are not joined across the transparent part of a row.
-				var start:=x
-				var sample:=pb-tb.x
-				while start>outer_b and rb.has_point(sample) and mb.get_bit(floori(sample.x),floori(sample.y)):
-					start-=1
-					sample-=tb.x
-				var hit_x:=x
-				x+=1
-				pa+=ta.x
-				while x<outer_a and ra.has_point(pa) and ma.get_bit(floori(pa.x),floori(pa.y)):
-					x+=1
-					pa+=ta.x
-				if x-start>result.x:
-					result=Vector3(x-start,hit_x+0.5,y+0.5)
-					if x-start>=outer_a-outer_b or result.x>=cutoff: return result
-				pb=tb*Vector2(x+0.5,y+0.5)
-			else:
-				x+=1
-				pa+=ta.x
-				pb+=tb.x
-	return result
-
+	return Contact.measure(a,b,cutoff,vertical)
 
 func _shift_body(b:Buddy,dx:float)->void:
 	if absf(dx)<0.00001: return
@@ -2310,6 +2180,11 @@ func _consider_pileup(sender:Buddy,target:Buddy) -> void:
 	if _roam and social.enabled and target.trait_id==Temper.Trait.HOTHEADED and _collision_cast.is_empty():
 		_collision_cast=social.Spectacle.chase(self,sender,target)
 
+# One slot per body: a 64-bit bitset aliases actors 64..99.
+var _dirty:=PackedByteArray()
+var _next_dirty:=PackedByteArray()
+var _next_index:=PackedInt32Array()
+
 func _resolve_contacts(dt:float)->void:
 	if dt<=0:return
 	if _quiet or _buddies.size()<2:
@@ -2342,21 +2217,36 @@ func _resolve_contacts(dt:float)->void:
 	# is revisited using the moved set below.
 	var max_reach:=0.
 	for body in bodies:max_reach=maxf(max_reach,body.previous_x-body.collider.position.x)
-	var moved:=0
+	var count:=bodies.size()
+	if _dirty.size()<count:
+		_dirty.resize(count)
+		_next_dirty.resize(count)
+		_next_index.resize(count+1)
 	# Leave room for a correction to travel down a packed row and back
 	# from the edge. Unobstructed rows still stop after the first pass.
 	for iteration in maxi(8, bodies.size()*2):
-		var changed:=0
+		var changed:=false
+		_next_dirty.fill(0)
+		# Preserve original sorted pair order. For an unchanged row jump
+		# directly to the next moved partner, using the latest collider.
+		if iteration>0:
+			var following:=count
+			for k in range(count-1,-1,-1):
+				if _dirty[k]:following=k
+				_next_index[k]=following
+			_next_index[count]=count
 		# A returning pet can compress a full row. After three ordinary
 		# passes, sweep the remaining pressure to either end of the row.
 		var sweep:=not _roam and iteration>=3 and iteration<7
 		var reverse:=sweep and iteration%2==0
 		for row in bodies.size()-1:
 			var i:int=bodies.size()-2-row if reverse else row
-			for j in range(i+1,bodies.size()):
+			var all_partners:=iteration==0 or _dirty[i]!=0
+			var cursor:=i+1 if all_partners else _next_index[i+1]
+			while cursor<count:
+				var j:=cursor
+				cursor=j+1 if all_partners else _next_index[j+1]
 				if iteration==0 and bodies[j].previous_x>bodies[i].collider.end.x+max_reach:break
-				var pair:=(1<<i)|(1<<j)
-				if iteration>0 and (moved&pair)==0: continue
 				var a:=bodies[i]
 				var b:=bodies[j]
 				if not a.collider.intersects(b.collider): continue
@@ -2384,7 +2274,9 @@ func _resolve_contacts(dt:float)->void:
 						a=bodies[j]
 						b=bodies[i]
 				if _roam and _resolve_depth(a,b,contact.x):
-					changed|=pair
+					changed=true
+					_next_dirty[i]=1
+					_next_dirty[j]=1
 					continue
 				var closing:=a.vx-b.vx
 				if (leap or a.motion>0.70 or b.motion>0.70) and (a.y-b.y)*(a.vy-b.vy)<0:
@@ -2419,12 +2311,18 @@ func _resolve_contacts(dt:float)->void:
 				var right:=minf(room_b,contact.x-left)
 				if left>0.00001:
 					_shift_body(a,-left)
-					changed|=pair
+					changed=true
+					_next_dirty[i]=1
+					_next_dirty[j]=1
 				if right>0.00001:
 					_shift_body(b,right)
-					changed|=pair
-		if changed==0: break
-		moved=changed
+					changed=true
+					_next_dirty[i]=1
+					_next_dirty[j]=1
+		if not changed:break
+		var tmp:=_dirty
+		_dirty=_next_dirty
+		_next_dirty=tmp
 	_hot_contacts=contacts
 
 
@@ -2925,6 +2823,7 @@ func _trick_pose(b:Buddy) -> void:
 
 
 func _update_focus(b: Buddy, dt:float) -> void:
+	if not _quiet and b.focus_weight==0. and b.focus_age==0.:return
 	# Keep the easing clock separate from the currently running timer.
 	# Pausing mid-breath reverses the same curve without re-lining up the cast.
 	var available:=b!=_held and b.laugh_time<0 and b.reaction<=0 and b.y<1.0 and b not in _actors
@@ -3216,8 +3115,10 @@ func _pose(b: Buddy) -> void:
 	if b.id==19 and _poses.has("snail"):social.Snail.natural(self,b,moving)
 	if social.active.has(b):social.pose(self,b)
 	var size := _art_size(b)
-	var c := absf(cos(b.lean))
-	var s := absf(sin(b.lean))
+	var cosine:=cos(b.lean)
+	var sine:=sin(b.lean)
+	var c := absf(cosine)
+	var s := absf(sine)
 	var ext := Vector2(size.x * c + size.y * s, size.x * s + size.y * c)
 	var support := sqrt(pow(size.y * c, 2) + pow(size.x * s, 2))
 	b.center = Vector2(b.x + dx, _floor_y(b) - b.above - support * 0.5 + b.landing * 2.2)
@@ -3245,6 +3146,17 @@ func _pose(b: Buddy) -> void:
 		b.center=b.box.get_center()
 	if b.idle_age>=0. and b.id in [2,6,16]:
 		_trick_pose(b)
+	elif seat<0 and b.laugh_time<0. and b.frame!=null and not b.frame is AtlasTexture and not social.hidden.has(b) and size.x>0. and size.y>0.:
+		# A normal sprite's draw box already contains its transformed bounds.
+		# Special poses above can change the texture, centre or visible crop.
+		b.collider=b.box
+		b.alpha=_bitmap(b.frame)
+		b.pixel_region=Rect2(Vector2.ZERO,b.frame.get_size())
+		var ratio:=b.pixel_region.size/size
+		if b.flip:ratio.x=-ratio.x
+		b.to_pixel=Transform2D(Vector2(cosine,-sine)*ratio,Vector2(sine,cosine)*ratio,Vector2.ZERO)
+		b.to_pixel.origin=b.pixel_region.get_center()-b.to_pixel.basis_xform(b.center)
+		return
 	_alpha_pose(b)
 	if b.id==0: b.box=b.collider
 
