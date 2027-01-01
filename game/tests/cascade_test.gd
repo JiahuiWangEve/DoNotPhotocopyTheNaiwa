@@ -134,7 +134,7 @@ func _manual_interactions():
 	_scan_at(8.,true)
 	_check_event("online",whales)
 	_check(whales[0].mood.mode=="happy","online finale")
-	_check(s.social.TITLES.size()==72,"all current encounters registered")
+	_check(s.social.TITLES.size()==87,"all current encounters registered")
 
 func _run():
 	s=load("res://scripts/stage.gd").new()

@@ -21,8 +21,9 @@ func _init():
 func run():
 	var atlas=preload("res://scripts/atlas.gd").new()
 	atlas.setup()
-	var group:=[10,40,48,100,48] if "--full" in OS.get_cmdline_user_args() else [40,48,48]
-	for n in group:
+	var group:=[10,40,48,-48,100] if "--full" in OS.get_cmdline_user_args() else [40,48,-48]
+	for scenario in group:
+		var n:=absi(scenario)
 		var st:=SampleStage.new()
 		var social:=SampleSocial.new()
 		st.social=social
@@ -37,9 +38,8 @@ func run():
 		for i in n:ids.append(Model.ACTIVE[i%Model.ACTIVE.size()])
 		st.sync_cast(ids,[])
 		social.enabled=true
-		if n==48 and root.get_meta("warm",false):
+		if scenario<0:
 			for i in range(0,n,7):st.set_mood(i,"angry")
-		elif n==48:root.set_meta("warm",true)
 		var times:=[]
 		var total:=0
 		for i in 330:
@@ -54,6 +54,6 @@ func run():
 				total+=t
 				times.append(t)
 		times.sort()
-		print("SAMPLE ",n," mean/median/p95 ms, steps, contacts ms, social ms: ",[total/300000.,times[149]/1000.,times[284]/1000.,st.steps/300.,st.contacts/300000.,social.usecs/300000.])
+		print("SAMPLE ",n," angry" if scenario<0 else " normal"," mean/median/p95 ms, steps, contacts ms, social ms: ",[total/300000.,times[149]/1000.,times[284]/1000.,st.steps/300.,st.contacts/300000.,social.usecs/300000.])
 		st.free()
 	quit()

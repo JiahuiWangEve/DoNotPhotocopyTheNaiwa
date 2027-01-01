@@ -5,23 +5,9 @@ signal finished
 
 const Stage = preload("res://scripts/stage.gd")
 const WINDOW := Vector2(596,164)
-const FLOOR_SHOWS := ["march","storm","miracle","jailbreak","pileup","photobomb"]
-# Minimum field heights in stage units. Frame the entire beat ahead of time:
-# sudden dialogue, a costume change or a launch should not pump the zoom.
-const HEADROOM := {
-	"snack":132., "gold":156., "gulp":186., "nest":156., "hunt":126., "twins":94.,
-	"carry":186., "spring":185., "gild":152., "oracle":181., "crow":148.,
-	"parade":150., "buffet":117., "chain":178., "swat":127., "slap":112.,
-	"fake":146., "toilet":156., "rain":154., "lift":172., "charge":166.,
-	"loading":142., "stare":125., "online":135., "fountain":218., "nursery":151.,
-	"loaf":149., "bounce":168., "duel":158., "purify":172., "giggles":132.,
-	"mute":147., "wings":184., "liquid":182., "shadow":185.,
-	"forgery":123., "shell":110., "coffee":140., "reverse":156., "belly":155.,
-	"dad":150., "swallow":159., "catch":148., "context":182., "think":161.,
-	"missing":139., "overload":140., "stop":142., "photobomb":166.,
-	"miracle":219., "storm":202., "march":207., "pileup":213.,
-	"poweroff":179., "brake":129., "pluck":180., "fetch":167., "flop":146., "cursor":119.
-}
+const Catalog=preload("res://scripts/encounter_catalog.gd")
+static var FLOOR_SHOWS:=Catalog.floors
+static var HEADROOM:=Catalog.heights
 
 var s
 var _setup

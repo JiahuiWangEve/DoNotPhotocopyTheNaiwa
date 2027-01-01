@@ -46,20 +46,22 @@ const REWARD := 18
 const SNAIL := 19
 const PATIENCE := 20
 const ACTIVE := [0,9,15,2,1,7,6,16,5,14,3,13,17,11,REWARD,SNAIL]
-const MAX_CAST := 10
-const MAX_WALK_CAST := 20
-const MAX_ROAM_CAST := 100
-const MAX_PLAY_CAST := MAX_ROAM_CAST
-const DEFAULT_ROAM_LIMIT := 10
-const DEFAULT_LIMIT := 5
-const MAX_FURNITURE := 8
+const SaveFile=preload("res://scripts/save_file.gd")
+const Scenes=preload("res://scripts/scene_rules.gd")
+const MAX_CAST := Scenes.MAX_CAST
+const MAX_WALK_CAST := Scenes.MAX_WALK_CAST
+const MAX_ROAM_CAST := Scenes.MAX_ROAM_CAST
+const MAX_PLAY_CAST := Scenes.MAX_PLAY_CAST
+const DEFAULT_ROAM_LIMIT := Scenes.DEFAULT_ROAM_LIMIT
+const DEFAULT_LIMIT := Scenes.DEFAULT_LIMIT
+const MAX_FURNITURE := Scenes.MAX_FURNITURE
 const FURNITURE_STEP := 20
 const FOCUS_COST := 25
 const ALBUM_COST := 40
 const PLAYGROUND_COST := 25
 const SAVE_VERSION := 9
 var study_book:=preload("res://scripts/study_book.gd").new()
-const SPACES := [0,1,3]
+const SPACES := Scenes.SPACES
 const SPACE_PRICES := {0:10, 1:0, 3:30}
 const Mail = preload("res://scripts/inbox.gd")
 const REGULAR_SECONDS := 60.0 * 60.0
@@ -125,6 +127,9 @@ func _init() -> void:
 		_routes[route[2]].append(route)
 	data = _new_save()
 
+func _read(path:String)->Dictionary:
+	return SaveFile.read(path)
+
 func _new_save() -> Dictionary:
 	var d := {
 		"version": SAVE_VERSION, "saved_at": 0.0, "lang": "zh", "coins": 35, "total": 0,
@@ -143,8 +148,8 @@ func _new_save() -> Dictionary:
 		d.touches.append(0)
 		d.seen.append(Time.get_date_string_from_system() if i in STARTERS else "")
 		d.recipes.append([])
-	_restore_space(d.ui)
-	_restore_furniture(d)
+	Scenes.restore_space(d.ui)
+	Scenes.restore_furniture(d,SAVE_VERSION)
 	return d
 
 func _pick(row: Array, column := 0) -> String:
@@ -539,117 +544,15 @@ func _advance(seconds: float, offline: bool, now: float, allow_debug := true) ->
 func tick(seconds: float, allow_debug := true) -> void:
 	_advance(seconds, false, Time.get_unix_time_from_system(), allow_debug)
 
-func _read(path: String) -> Dictionary:
-	if not FileAccess.file_exists(path):
-		return {}
-	var parsed := JSON.new()
-	if parsed.parse(FileAccess.get_file_as_string(path)) != OK or not parsed.data is Dictionary:
-		return {}
-	var saved: Dictionary = parsed.data
-	if not saved.get("counts") is Array or saved.counts.is_empty():
-		return {}
-	return saved
+static func cast_limit_for(space:int)->int:
+	return Scenes.cast_limit_for(space)
 
-func _ids(values: Array, allowed: Array, limit: int, allow_duplicates := false) -> Array:
-	var result := []
-	for item in values:
-		if typeof(item) not in [TYPE_INT, TYPE_FLOAT] or item != int(item):
-			continue
-		var id := int(item)
-		if id in allowed and (allow_duplicates or id not in result):
-			result.append(id)
-		if result.size() >= limit:
-			break
-	return result
+func switch_space(space:int)->bool:
+	return Scenes.switch_space(data,space)
 
-static func cast_limit_for(space:int) -> int:
-	match space:
-		0:return MAX_WALK_CAST
-		3:return MAX_ROAM_CAST
-		-1:return MAX_PLAY_CAST
-	return MAX_CAST
-
-func _cast_limit(value: Variant, fallback: int, space:=1) -> int:
-	if typeof(value) not in [TYPE_INT, TYPE_FLOAT] or value != int(value): return clampi(fallback,1,cast_limit_for(space))
-	return clampi(int(value), 1, cast_limit_for(space))
-
-func _restore_space(ui: Dictionary) -> void:
-	# The former compact space (2) now opens in the desk corner (1).
-	var space: Variant = ui.get("space", 1)
-	ui.space = 1
-	if typeof(space) in [TYPE_INT, TYPE_FLOAT] and space == int(space) and int(space) in SPACES:
-		ui.space = int(space)
-	var previous := _cast_limit(ui.get("limit"), DEFAULT_LIMIT)
-	var limits: Dictionary = ui.limits if ui.get("limits") is Dictionary else {}
-	ui.limits = {
-		"0": _cast_limit(limits.get("0"), previous, 0),
-		"1": _cast_limit(limits.get("1"), previous),
-		"3": _cast_limit(limits.get("3"), DEFAULT_ROAM_LIMIT, 3)
-	}
-	ui.limit = ui.limits[str(ui.space)]
-	if ui.has("play_limit"):ui.play_limit=_cast_limit(ui.play_limit,ui.limit,-1)
-	if not ui.get("hide_ui") is bool: ui.hide_ui = false
-	ui.erase("icon_bounce")
-
-func _furniture_positions(raw:Variant, owned:Array, space:int) -> Dictionary:
-	# A scalar is the old fraction of horizontal travel, even in roaming.
-	# A roaming pair instead represents the center on both canvas axes.
-	var result:={}
-	if not raw is Dictionary:return result
-	for id in owned:
-		for index in MAX_FURNITURE:
-			var key:=str(id) if index==0 else "%d:%d"%[id,index]
-			var value:Variant=raw.get(key)
-			if typeof(value) in [TYPE_INT,TYPE_FLOAT] and is_finite(float(value)):
-				result[key]=clampf(value,0.,1.)
-			elif space==3 and value is Array and value.size()==2:
-				if typeof(value[0]) not in [TYPE_INT,TYPE_FLOAT] or typeof(value[1]) not in [TYPE_INT,TYPE_FLOAT]:continue
-				if is_finite(float(value[0])) and is_finite(float(value[1])):
-					result[key]=[clampf(value[0],0.,1.),clampf(value[1],0.,1.)]
-	return result
-
-func _restore_furniture(d:Dictionary, version:=SAVE_VERSION) -> void:
-	# Only inactive layouts live in this map. The current layout stays in
-	# placed and furniture_positions so a direct replacement also persists.
-	var ui:Dictionary=d.ui
-	var saved:Dictionary=ui.furniture_layouts if version>=6 and ui.get("furniture_layouts") is Dictionary else {}
-	var positions:Variant=ui.get("furniture_positions")
-	d.placed=_ids(d.placed,d.owned,MAX_FURNITURE,true)
-	ui.furniture_positions=_furniture_positions(positions,d.owned,ui.space)
-	# The full-screen playground borrows the inventory, never a desktop layout.
-	var play:Dictionary=ui.playground_layout if ui.get("playground_layout") is Dictionary else {}
-	ui.playground_layout={
-		"placed":_ids(play.placed if play.get("placed") is Array else [],d.owned,MAX_FURNITURE,true),
-		"positions":_furniture_positions(play.get("positions"),d.owned,3)
-	}
-	ui.furniture_layouts={}
-	for space in SPACES:
-		if space==ui.space:continue
-		var key:=str(space)
-		var entry:Dictionary=saved[key] if saved.get(key) is Dictionary else {}
-		var placed:Array=entry.placed if entry.get("placed") is Array else d.placed
-		ui.furniture_layouts[key]={
-			"placed":_ids(placed,d.owned,MAX_FURNITURE,true),
-			"positions":_furniture_positions(entry.get("positions",positions),d.owned,space)
-		}
-
-func switch_space(space:int) -> bool:
-	var ui:Dictionary=data.ui
-	if space not in SPACES or space==ui.space:return false
-	var key:=str(space)
-	var previous:=str(ui.space)
-	ui.limits[previous]=ui.limit
-	ui.furniture_layouts[previous]={
-		"placed":data.placed.duplicate(),
-		"positions":ui.furniture_positions.duplicate(true)
-	}
-	var layout:Dictionary=ui.furniture_layouts.get(key,{"placed":[8],"positions":{}})
-	ui.furniture_layouts.erase(key)
-	ui.space=space
-	ui.limit=ui.limits[key]
-	data.placed=layout.placed
-	ui.furniture_positions=layout.positions
-	return true
+func adjust_capacity(space:int,delta:int,shift:bool)->bool:
+	if not (data.playground_owned if space==Scenes.PLAY else has_space(space)):return false
+	return Scenes.adjust(data.ui,space,delta,shift)
 
 func _restore_traits(version:int) -> void:
 	# Only keep purchases for discovered species and recognised personalities.
@@ -686,35 +589,10 @@ func _restore_traits(version:int) -> void:
 	ui.cast = cast
 	ui.cast_traits = cast_traits
 
+const Migration=preload("res://scripts/save_migration.gd")
+
 func _restore(saved: Dictionary) -> void:
-	# JSON decodes numbers as floats. Restore scalar and indexed ids as ints.
-	for key in data:
-		if not saved.has(key):
-			continue
-		var v: Variant = saved[key]
-		if typeof(data[key]) == TYPE_INT and typeof(v) in [TYPE_FLOAT, TYPE_INT]:
-			data[key] = maxi(0, int(v))
-		elif typeof(data[key]) == TYPE_FLOAT and typeof(v) in [TYPE_FLOAT, TYPE_INT]:
-			data[key] = maxf(0.0, float(v))
-		elif typeof(v) == typeof(data[key]) and key not in ["counts", "seen", "touches", "recipes"]:
-			data[key] = v
-	for key in ["counts", "seen", "touches", "recipes"]:
-		if not saved.get(key) is Array:
-			continue
-		for i in ACTIVE:
-			if i >= saved[key].size(): continue
-			var value: Variant = saved[key][i]
-			if key == "seen" and value is String:
-				data.seen[i] = value
-			elif key == "recipes" and value is Array and value.size() == 2:
-				if typeof(value[0]) in [TYPE_INT, TYPE_FLOAT] and typeof(value[1]) in [TYPE_INT, TYPE_FLOAT]:
-					if int(saved.get("version",1))>=2:
-						var a:=int(value[0])
-						var b:=int(value[1])
-						if a in ACTIVE and b in ACTIVE and suggest(a,b)==i:
-							data.recipes[i]=[a,b]
-			elif key in ["counts", "touches"] and typeof(value) in [TYPE_INT, TYPE_FLOAT]:
-				data[key][i] = maxi(0, int(value))
+	Migration.fields(data,saved,ACTIVE,suggest)
 	for id in STARTERS:
 		data.counts[id]=maxi(1,data.counts[id])
 		if data.seen[id].is_empty():data.seen[id]=Time.get_date_string_from_system()
@@ -742,15 +620,15 @@ func _restore(saved: Dictionary) -> void:
 	for kind in data.encounters.keys():
 		if not kind is String or kind.is_empty() or not data.encounters[kind] is bool:
 			data.encounters.erase(kind)
-	_restore_space(data.ui)
+	Scenes.restore_space(data.ui)
 	# Before v7 all desktop layouts were included. Preserve their access
 	# independently of the full-screen playground purchase.
-	data.spaces=SPACES.duplicate() if old_version<7 else _ids(data.spaces,SPACES,SPACES.size())
+	data.spaces=SPACES.duplicate() if old_version<7 else Scenes.ids(data.spaces,SPACES,SPACES.size())
 	for space in [1,data.ui.space]:
 		if space not in data.spaces:data.spaces.append(space)
 	_restore_traits(old_version)
 	if data.ui.has("stories"):
-		data.ui.stories = _ids(data.ui.stories,range(20),20) if data.ui.stories is Array else []
+		data.ui.stories = Scenes.ids(data.ui.stories,range(20),20) if data.ui.stories is Array else []
 	if data.last_id not in ACTIVE or data.counts[data.last_id]==0: data.last_id=0
 	if data.source not in ACTIVE or data.counts[data.source]==0 or (data.source not in BREEDABLE and data.mode!=0):
 		data.source=0
@@ -775,10 +653,10 @@ func _restore(saved: Dictionary) -> void:
 	for key in data.companions.keys():
 		var value:Variant=data.companions[key]
 		if not key is String or not key.is_valid_int() or int(key) not in ACTIVE or typeof(value) not in [TYPE_INT,TYPE_FLOAT] or not is_finite(value) or value<0.:data.companions.erase(key)
-	data.owned = _ids(data.owned, range(PROPS.size()), PROPS.size())
+	data.owned = Scenes.ids(data.owned, range(PROPS.size()), PROPS.size())
 	if 8 not in data.owned:
 		data.owned.append(8)
-	_restore_furniture(data,old_version)
+	Scenes.restore_furniture(data,old_version)
 	var seconds:=duration()
 	# Versions 5 and above already use the two queues and focus credits.
 	if old_version<5:
@@ -803,37 +681,8 @@ func _restore(saved: Dictionary) -> void:
 	data.focus_credit=fmod(data.focus_credit,FOCUS_INTERVAL) if data.focus_owned else 0.
 	if not data.focus_owned:data.banked_seconds=0.
 	data.passive = fmod(data.passive, 60.0)
-	_restore_focus_history()
-
-func _restore_focus_history() -> void:
-	for date in data.days.keys():
-		var seconds:Variant = data.days[date]
-		if typeof(seconds) not in [TYPE_INT, TYPE_FLOAT] or not is_finite(seconds) or seconds <= 0 or not _valid_day(date):
-			data.days.erase(date)
-	for date in data.focus_sessions.keys():
-		var rows:Variant = data.focus_sessions[date]
-		if rows is Array and data.days.has(date):
-			var clean := []
-			for row in rows:
-				if not row is Array or row.size()!=2:continue
-				if typeof(row[0]) not in [TYPE_INT, TYPE_FLOAT] or typeof(row[1]) not in [TYPE_INT, TYPE_FLOAT]:continue
-				if row[0]>=0 and row[0]<86400 and is_finite(row[1]) and row[1]>0:clean.append([int(row[0]),float(row[1])])
-			if not clean.is_empty():
-				data.focus_sessions[date]=clean
-				continue
-		data.focus_sessions.erase(date)
-	if data.phase not in ["focus","extra"] or not data.focus_sessions.has(data.focus_day):
-		data.focus_day=""
+	Migration.restore_history(data)
 	study_book.restore(data,_local_time(data.saved_at))
-
-static func _valid_day(date:String)->bool:
-	if date.length()!=10:return false
-	var y:=int(date.left(4))
-	var m:=int(date.substr(5,2))
-	var day:=int(date.right(2))
-	if y<1 or m<1 or m>12 or day<1 or day>31:return false
-	var first:=Time.get_unix_time_from_datetime_dict({"year":y,"month":m,"day":1})
-	return Time.get_date_string_from_unix_time(first+(day-1)*86400)==date
 
 func setup(path: String = "user://milkyfrog.json") -> int:
 	migrated = false
@@ -895,12 +744,12 @@ func reset_progress() -> ResetResult:
 	var ui:Dictionary={}
 	for key in ["scale","space","limit","limits","play_limit","hide_ui","screen","mute","fullscreen","quiet","newpet","behind","x","y","windows"]:
 		if previous.ui.has(key):ui[key]=previous.ui[key]
-	_restore_space(ui)
+	Scenes.restore_space(ui)
 	fresh.ui=ui
 	if ui.space!=1:fresh.spaces.append(ui.space)
 	ui.merge({"cast":STARTERS.duplicate(),
 		"panel":true,"album":[],"stories":[],"furniture_positions":{}})
-	_restore_furniture(fresh)
+	Scenes.restore_furniture(fresh,SAVE_VERSION)
 	ui.cast_traits = []
 	ui.cast_traits.resize(ui.cast.size())
 	ui.cast_traits.fill(0)
@@ -937,25 +786,9 @@ func reset_progress() -> ResetResult:
 	return ResetResult.CLEANUP_FAILED if failed else ResetResult.DONE
 
 func save() -> bool:
-	if _path.is_empty():
-		return false
-	_tz_seconds = Time.get_time_zone_from_system().bias * 60
-	data.saved_at = Time.get_unix_time_from_system()
-	var path := ProjectSettings.globalize_path(_path)
-	var staging := path + ".new"
-	var file := FileAccess.open(staging, FileAccess.WRITE)
-	if file == null:
-		return false
-	file.store_string(JSON.stringify(data))
-	file.flush()
-	var ok := file.get_error() == OK
-	file.close()
-	if not ok:
-		return false
-	if not _backup_used and FileAccess.file_exists(path):
-		if DirAccess.rename_absolute(path, path + ".bak") != OK:
-			return false
-	if DirAccess.rename_absolute(staging, path) != OK:
-		return false
-	_backup_used = false
+	if _path.is_empty():return false
+	_tz_seconds=Time.get_time_zone_from_system().bias*60
+	data.saved_at=Time.get_unix_time_from_system()
+	if not SaveFile.write(_path,data,_backup_used):return false
+	_backup_used=false
 	return true

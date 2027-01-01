@@ -1,7 +1,7 @@
 extends Node2D
 # A single lightweight canvas keeps the control panel crisp on mixed-DPI displays.
 const Icons = preload("res://scripts/icons.gd")
-const ENCOUNTER_TITLES = preload("res://scripts/social.gd").TITLES
+static var ENCOUNTER_TITLES = preload("res://scripts/social.gd").TITLES
 const ReplaySetup = preload("res://scripts/replay_setup.gd")
 const INK := Color("43371f")
 const SOFT := Color("716348")
@@ -27,7 +27,8 @@ var recipe_page:=-1
 var next_parent:=0
 var reset_pending := false
 # Read from the current user's Windows Startup folder, never from a save file.
-enum Startup { OFF=40, ON, MOVED, FAILED, CONFLICT, UNAVAILABLE }
+const DesktopService=preload("res://scripts/desktop_service.gd")
+const Startup=DesktopService.Startup
 var startup_state:int = Startup.UNAVAILABLE
 var updater := preload("res://scripts/updater.gd").new()
 var update_status := ""
@@ -777,7 +778,7 @@ func _focus():
 		label(str(week[i]),x-24,433-high,12,INK,48,true,true)
 
 func active_cast()->Array:
-	return cfg.cast.slice(0,cfg.limit)
+	return model.Scenes.visible(cfg)
 
 func _shop():
 	btn("shop_scenes",Rect2(205,80,147,36),tx("场景","Scenes"),SUN if shop_tab==Shop.SCENES else WHITE)
@@ -790,69 +791,12 @@ func _shop():
 		Shop.PROPS:_furniture_shop()
 		Shop.TRAITS:_trait_shop()
 
-func _scene_preview(x:int,y:int,kind:int):
-	# Use panel-local coordinates so the thumbnails scale with the shop.
-	well(Rect2(x,y,122,105),MINT if kind!=3 else WHITE,14)
-	if kind!=3:
-		box(Rect2(x+9,y+11,104,76),Color("eef0db"),6)
-		box(Rect2(x+9,y+11,104,12),Color("b7bf9a"),5)
-		for i in 3:draw_circle(Vector2(x+16+i*6,y+17),1.6,WHITE)
-		box(Rect2(x+17,y+29,57,4),Color("cfd4b6"),2)
-		box(Rect2(x+17,y+37,36,3),Color("dbe1c9"),2)
-	else:
-		art(atlas.props[1],Rect2(x+57,y+53,61,49))
-		art(atlas.props[8],Rect2(x+4,y+5,34,39))
-	var spots:Array=[
-		[[0,76,92,39],[9,98,92,29]],
-		[[0,21,92,38],[1,47,92,25],[9,74,92,33],[6,101,92,19]],
-		[[0,27,90,41],[6,89,47,21],[9,78,92,33],[1,53,53,23]],
-		[[0,30,92,47],[9,84,49,33]]
-	][kind]
-	for p in spots:
-		var pet:int=p[0] if d.counts[p[0]]>0 else (9 if p[0]==1 else 0)
-		shadow(x+p[1],y+p[2],p[3]*.37,2.)
-		art(atlas.pets[pet],Rect2(x+p[1]-p[3]*.5,y+p[2]-p[3],p[3],p[3]))
-
+const SceneShop=preload("res://scripts/scene_shop.gd")
 func scene_limit(space:int)->int:
-	if space==-1:return mini(model.MAX_PLAY_CAST,int(cfg.get("play_limit",cfg.limit)))
-	return cfg.limit if space==cfg.space else int(cfg.limits[str(space)])
+	return model.Scenes.limit(cfg,space)
 
 func _scene_shop():
-	var cards:=[
-		[1,tx("桌角模式","Corner"),tx("只占桌面一角","In one corner")],
-		[0,tx("横向散步","Horizontal walk"),tx("沿屏幕横向走动","Walk across a row")],
-		[3,tx("全桌面放养","Full desktop roam"),tx("在整个桌面自由跑","Roam the desktop")],
-		[-1,tx("游乐场","Playground"),tx("全屏玩，防误点","Full screen, safe clicks")]
-	]
-	for i in cards.size():
-		var x:=205+(i%2)*318
-		var y:=134+floori(i/2.)*158
-		well(Rect2(x,y,307,146),Color("e8dbbf"),16)
-		_scene_preview(x+13,y+20,i)
-		var space:int=cards[i][0]
-		var play:=space==-1
-		var owned:bool=d.playground_owned if play else model.has_space(space)
-		var id:="tool_playground" if play else "space%d"%space
-		var cost:int=model.PLAYGROUND_COST if play else model.space_price(space)
-		var bx:=x+147
-		label(cards[i][1],bx,y+(21 if owned else 35),17,INK,152,false,true)
-		label(cards[i][2],bx,y+(43 if owned else 65),13,SOFT,153)
-		if owned:
-			var limit:=scene_limit(space)
-			var maximum:int=model.cast_limit_for(space)
-			var key:="cap_play" if play else "cap%d"%space
-			label(tx("人数上限","Pet limit"),bx,y+74,13,SOFT,55)
-			btn(key+"-",Rect2(bx+56,y+60,28,26),"",WHITE,SOFT if limit<=1 else INK,"minus")
-			label(str(limit),bx+85,y+73,16,INK,33,true,true)
-			btn(key+"+",Rect2(bx+119,y+60,28,26),"",WHITE,SOFT if limit>=maximum else INK,"plus")
-		if space==cfg.space:
-			ico("check",bx+21,y+116,17,GREEN)
-			label(tx("正在使用","In use"),bx+40,y+116,14,GREEN,104,false,true)
-		elif owned:
-			btn(id,Rect2(bx,y+99,147,32),tx("进入","Play") if play else tx("切换","Switch"),MINT)
-		else:
-			btn(id,Rect2(bx,y+89,147,37),tx("解锁   %d","Unlock   %d")%cost,SUN,INK,"coin")
-	label(tx("各场景共用已购家具，摆放位置单独保存。","All scenes share your furniture. Each saves its own layout."),206,462,14,SOFT,620)
+	SceneShop.draw(self)
 
 func legacy_props()->Array:
 	var ls:=[]
@@ -1056,32 +1000,9 @@ func _prepare_release_notes():
 func _release_pages()->int:
 	return maxi(1,ceili(float(release_lines.size())/RELEASE_ROWS))
 
+const ReleaseCard=preload("res://scripts/release_card.gd")
 func _release_dialog():
-	var offer:=release_info
-	var tag:String=offer.get("tag","")
-	var version:="v"+str(ProjectSettings.get_setting("application/config/version"))
-	var busy:=not updater._state.is_empty()
-	surface(Rect2(102,31,660,442),PAPER,Finish.SHELL,26)
-	art(atlas.icon,Rect2(133,57,49,49))
-	label(tx("发现新版本  ","Update available  ")+"v"+tag.trim_prefix("v"),196,69,23,INK,495,false,true)
-	var amount:="%.1f MB"%(int(offer.get("bytes",0))/1048576.)
-	label(tx("当前版本  ","Installed  ")+version+"    ·    "+amount,197,97,14,SOFT,490)
-	well(Rect2(131,122,602,220),WHITE,15)
-	var start:=release_page*RELEASE_ROWS
-	for i in mini(RELEASE_ROWS,release_lines.size()-start):
-		label(release_lines[start+i],146,144+i*25,16,INK,574)
-	var pages:=_release_pages()
-	if pages>1:
-		if release_page>0:btn("release_prev",Rect2(577,351,39,28),"",WHITE,INK,"left")
-		label("%d / %d"%[release_page+1,pages],617,365,14,SOFT,76,true,true)
-		if release_page+1<pages:btn("release_next",Rect2(694,351,39,28),"",WHITE,INK,"right")
-	label(tx("更新时会自动保存进度并重启游戏。","Your game will save and restart after downloading."),135,365,14,GREEN,435)
-	btn("release_later",Rect2(348,396,172,45),tx("后台更新","Run in background") if busy else tx("稍后再说","Later"),WHITE)
-	if busy:
-		well(Rect2(535,396,197,45),MINT)
-		label(updater.label_text(d.lang=="en"),535,418,16,INK,197,true,true)
-	else:
-		btn("release_install",Rect2(535,396,197,45),tx("立即更新","Update now"),SUN,INK,"",16)
+	ReleaseCard.draw(self)
 
 func _update_hint()->String:
 	match update_status:

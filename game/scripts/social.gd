@@ -1,168 +1,27 @@
 extends RefCounted
 ## Temporary choreography belongs to live instances, never to species or the save.
-const Duets = preload("res://scripts/duets.gd")
-const Chase = preload("res://scripts/chase.gd")
-const Meals = preload("res://scripts/meals.gd")
-const Heaven = preload("res://scripts/heaven.gd")
-const Whale = preload("res://scripts/whale.gd")
-const CatPlay = preload("res://scripts/catplay.gd")
-const OddPairs = preload("res://scripts/oddpairs.gd")
-const Pile = preload("res://scripts/pile.gd")
-const Groups = preload("res://scripts/groups.gd")
-const Reactions = preload("res://scripts/reactions.gd")
+const Catalog=preload("res://scripts/encounter_catalog.gd")
+const Duets=Catalog.Duets
+const Chase=Catalog.Chase
+const Meals=Catalog.Meals
+const Heaven=Catalog.Heaven
+const Whale=Catalog.Whale
+const CatPlay=Catalog.CatPlay
+const OddPairs=Catalog.OddPairs
+const Pile=Catalog.Pile
+const Groups=Catalog.Groups
+const Reactions=Catalog.Reactions
 const Rules = preload("res://scripts/encounter_rules.gd")
-const Comedy = preload("res://scripts/comedy.gd")
-const Sequels = preload("res://scripts/sequels.gd")
-const Spectacle = preload("res://scripts/spectacle.gd")
-const Gestures = preload("res://scripts/gestures.gd")
-const Snail = preload("res://scripts/snail.gd")
-const ACTS := {
-	"race":Snail,
-	"waitup":Snail,
-	"belt":Snail,
-	"tenant":Snail,
-	"knock":Snail,
-	"stolen":Snail,
-	"kin":Snail,
-	"villa":Snail,
-	"wrongegg":Snail,
-	"peek":Snail,
-	"ping":Snail,
-	"lightspeed":Snail,
-	"parcel":Snail,
-	"castle":Snail,
-	"rearend":Snail,
-	"fetch":Gestures,"flop":Gestures,"pluck":Gestures,
-	"cursor":Gestures,"brake":Gestures,"poweroff":Gestures,
-	"mute":Comedy,"wings":Comedy,"liquid":Comedy,"shadow":Comedy,
-	"forgery":Comedy,"shell":Comedy,"coffee":Comedy,
-	"reverse":Sequels,"belly":Sequels,"dad":Sequels,"swallow":Sequels,"catch":Sequels,
-	"blackout":Sequels,"think":Sequels,"missing":Sequels,"context":Sequels,
-	"distill":Sequels,"overload":Sequels,"stop":Sequels,
-	"march":Spectacle,"storm":Spectacle,"miracle":Spectacle,
-	"jailbreak":Spectacle,"pileup":Spectacle,"photobomb":Spectacle,
-	"rain":Heaven,"lift":Heaven,"charge":Heaven,
-	"online":Whale,"fountain":Whale,"loading":Whale,
-	"swat":CatPlay,"slap":CatPlay,"quantum":OddPairs,"toilet":OddPairs,"fake":OddPairs,
-	"stack":Pile,"bounce":Pile,"sofa":Pile,"loaf":Groups,"nursery":Groups,"foodchain":Groups,
-	"stare":Reactions,"caught":Reactions,"purify":Reactions,"glance":Reactions,"crack":Reactions,"duel":Reactions,
-}
-const TITLES := {
-	"race":["龟兔赛跑","Slow and steady"],
-	"waitup":["稍等一下","Wait up!"],
-	"belt":["反向跑步机","In reverse"],
-	"tenant":["借住一下","Room to spare"],
-	"knock":["敲门","Knock knock"],
-	"stolen":["空壳","Shell thief"],
-	"kin":["认亲","Long lost family"],
-	"villa":["豪宅","Penthouse"],
-	"wrongegg":["孵错了","Wrong egg"],
-	"peek":["你也在看？","Watching too?"],
-	"ping":["服务器响应中","Awaiting response"],
-	"lightspeed":["光速","Light speed"],
-	"parcel":["蜗牛快递","Snail mail"],
-	"castle":["移动城堡","Moving castle"],
-	"rearend":["追尾","Fender bender"],
-	"snack":["很稳定，能吃","Stable diet"], "gold":["这口太硬了","Solid gold"],
-	"gulp":["生吞奶蛋","Egg gulp"], "nest":["孵了个寂寞","Empty nest"],
-	"hunt":["鼠呢？","Where'd it go?"], "carry":["搬豆回家","Bean delivery"],
-	"copy":["有样学样","Copycat"], "twins":["双双碰瓷","Double flop"],
-	"bowling":["奶豆保龄球","Bean bowling"], "spring":["很稳定的弹簧","Spring loaded"],
-	"gild":["点屎成金","Midas touch"], "oracle":["信号不太好","Poor reception"],
-	"crow":["贴耳叫早","Wake-up call"], "parade":["奶神出巡","Divine parade"],
-	"buffet":["两狗一屎","Table for two"], "chain":["都在追谁？","Hot pursuit"],
-	"swat":["猫的天性","A little push"], "slap":["上去就是一巴掌","Paws out"],
-	"quantum":["量子纠缠","Entangled beans"], "toilet":["移动厕所","A moving target"],
-	"fake":["假的！","Fool's gold!"], "rain":["人工降雨","Cloud seeding"],
-	"lift":["禁止升天","Excess baggage"], "charge":["充电宝","Power bank"],
-	"loading":["加载中","Loading…"], "stare":["你看什么","Staring contest"],
-	"online":["服务器恢复正常","Back online"], "fountain":["鲸鱼喷泉","Whale fountain"],
-	"nursery":["奶鸡幼儿园","Daycare parade"], "foodchain":["奶家食物链","Food chain"],
-	"loaf":["集体摆烂","Group nap"], "stack":["叠叠乐","Stack attack"],
-	"bounce":["奶屎蹦床大赛","Trampoline cup"], "sofa":["人肉沙发","Living sofa"],
-	"glance":["群体惊鸿一瞥","All eyes on you"], "caught":["摸鱼被抓","Caught scrolling"],
-	"duel":["谁先动谁先输","Don't flinch"], "crack":["笑场","Broke character"],
-	"purify":["神的偏爱","Divine favor"], "giggles":["笑声污染","Contagious laughter"],
-	"relay":["起床气接力","Rude awakening"],
-	"mute":["主动降噪","Noise cancellation"],
-	"wings":["借我飞一下","Borrowed wings"],"liquid":["猫是液体","Liquid cats"],
-	"shadow":["紧急迫降","Emergency landing"],"forgery":["盗版奶蛙","Counterfeit frog"],
-	"shell":["金蝉脱壳","The great escape"],"coffee":["咖啡豆","Coffee bean"],
-	"reverse":["劝架劝红了","Take your own advice"],"belly":["笑得肚子疼","Belly laughs"],
-	"dad":["孵出个爹","Who's your daddy?"],"swallow":["禁止套娃","No nesting dolls"],
-	"catch":["我会稳稳地接住你～","I'll catch you, I promise~"],"blackout":["发光污染","Light pollution"],
-	"fetch":["捡回来了","Fetch!"],"flop":["专业碰瓷","Professional victim"],
-	"pluck":["拔萝卜","Tug of war"],"cursor":["鼠标也是鼠","Another mouse"],
-	"brake":["碰不得","Don't touch!"],"poweroff":["一键关机","Power off"],
-	"think":["深度思考","Deep thinking"],"missing":["缺少参数","Missing parameter"],
-	"context":["上下文过长","Context too long"],"distill":["模型蒸馏","Model distillation"],
-	"overload":["服务器过载","Server overload"],"stop":["已停止思考","Thinking stopped"],
-	"march":["奶家大迁徙","The great migration"],"storm":["奶豆风暴","Bean cyclone"],
-	"miracle":["神迹","A miracle"],"jailbreak":["集体越狱","The jailbreak"],
-	"pileup":["大型追尾事故","Pile-up"],"photobomb":["合影失败","Photobomb"]
-}
-# First two IDs define the order of the actors independent of drag direction.
-const PAIRS := {
-	"race":[19,13],
-	"waitup":[19,16],
-	"tenant":[19,3],
-	"knock":[19,11],
-	"stolen":[19,5],
-	"kin":[19,7],
-	"villa":[19,17],
-	"wrongegg":[19,9],
-	"peek":[19,0],
-	"ping":[19,18],
-	"lightspeed":[19,14],
-	"parcel":[19,1],
-	"castle":[19,15],
-	"rearend":[19,19],
-	"wings":[0,9],"shadow":[11,15],"context":[18,9],"stop":[18,11],
-	"snack":[5,7], "gold":[5,17], "gulp":[0,2], "nest":[9,2],
-	"hunt":[11,3], "carry":[3,6], "copy":[0,1], "twins":[1,1],
-	"bowling":[2,6], "spring":[16,7], "gild":[15,7], "oracle":[14,0],
-	"crow":[9,13], "parade":[14,15],
-	"quantum":[6,6], "toilet":[9,7], "fake":[3,17], "swat":[11,2], "slap":[11,5],
-	"rain":[18,7], "lift":[15,0], "loading":[0,18], "stare":[0,0]
-}
-# Total seconds and the photo / first discovery cue.
-const TIMING := {
-	"race":[7.00,4.38],
-	"waitup":[5.80,3.28],
-	"belt":[5.40,3.6],
-	"tenant":[6.10,3.35],
-	"knock":[5.70,3.18],
-	"stolen":[6.40,3.55],
-	"kin":[5.55,3.13],
-	"villa":[6.60,3.74],
-	"wrongegg":[5.95,3.3],
-	"peek":[6.00,3.23],
-	"ping":[6.45,3.65],
-	"lightspeed":[6.10,3.32],
-	"parcel":[6.00,3.55],
-	"castle":[7.00,4.05],
-	"rearend":[5.85,3.22],
-	"mute":[5.65,3.20],"wings":[5.45,2.97],"liquid":[6.25,3.93],
-	"shadow":[4.90,2.54],"forgery":[5.40,3.25],"shell":[6.2,3.42],"coffee":[5.45,2.79],
-	"reverse":[3.55,2.27],"belly":[5.55,3.02],"dad":[6.1,3.15],"swallow":[5.85,3.14],
-	"catch":[4.9,2.72],"blackout":[5.7,3.58],"think":[12.9,5.06],"missing":[3.2,1.08],
-	"context":[6.65,3.44],"distill":[5.88,3.25],"overload":[6.75,4.24],"stop":[4.91,2.68],
-	"march":[7.8,5.75],"storm":[6.2,4.12],"miracle":[6.25,3.80],
-	"jailbreak":[7.65,4.22],"pileup":[6.55,4.43],"photobomb":[5.65,3.36],
-	"fetch":[8.0,6.2],"flop":[3.35,1.73],"pluck":[2.1,.74],
-	"cursor":[3.6,2.11],"brake":[2.52,1.12],"poweroff":[3.7,1.86],
-	"snack":[5.35,1.87], "gold":[3.85,1.89], "gulp":[4.95,1.83], "nest":[4.9,2.70],
-	"hunt":[5.2,2.33], "carry":[5.1,2.75], "chain":[6.4,3.40], "buffet":[4.,1.68],
-	"copy":[5.6,3.55], "twins":[3.5,1.72], "bowling":[3.,1.04], "spring":[3.2,1.34],
-	"gild":[4.8,2.36], "oracle":[5.2,3.6], "crow":[3.8,1.51], "parade":[6.,3.45],
-	"quantum":[5.1,2.92],"toilet":[5.6,2.64],"fake":[4.8,2.26],
-	"rain":[5.1,2.86],"lift":[4.6,2.50],"charge":[5.4,3.12],
-	"swat":[5.4,3.94],"slap":[5.9,3.64],"fountain":[4.7,2.16],"online":[5.9,4.1],
-	"loading":[5.5,3.79],"nursery":[7.4,4.02],"foodchain":[7.3,5.15],"loaf":[5.75,3.41],
-	"stack":[5.6,2.04],"bounce":[6.65,4.68],"sofa":[5.8,3.08],
-	"stare":[6.4,4.87],"glance":[4.15,1.68],"caught":[2.8,.26],"duel":[4.22,2.39],
-	"crack":[4.8,3.57],"purify":[4.36,2.94]
-}
+const Comedy=Catalog.Comedy
+const Sequels=Catalog.Sequels
+const Spectacle=Catalog.Spectacle
+const Gestures=Catalog.Gestures
+const Snail=Catalog.Snail
+static var TITLES:=Catalog.titles
+static var ACTS:=Catalog.performers
+static var PAIRS:=Catalog.pairs
+static var TIMING:=Catalog.timings
+
 var enabled := false
 var events:Array[Dictionary] = []
 var active := {}
@@ -372,10 +231,7 @@ func tick(s,dt:float) -> void:
 			if b.motion<=0.:
 				b.vx=0.
 				b.pace_y=0.
-		if ACTS.has(e.kind):ACTS[e.kind].tick(s,e,dt)
-		elif e.kind in ["snack","gold","gulp","buffet","nest"]:Meals.tick(s,e,dt)
-		elif e.kind in ["hunt","carry","chain"]:Chase.tick(s,e,dt)
-		else:Duets.tick(s,e,dt)
+		ACTS[e.kind].tick(s,e,dt)
 		if not e.watched and e.age>=e.shot-.32:
 			e.watched=true
 			_watch(s,e)
@@ -390,13 +246,7 @@ func pose(s,b) -> void:
 	# A player can release a sprite between physics steps, before its
 	# choreography has had a chance to measure the stage and the cast.
 	if e.age<=0.:return
-	if ACTS.has(e.kind):
-		ACTS[e.kind].pose(s,e,b)
-		return
-	match e.kind:
-		"snack","gold","gulp","buffet","nest":Meals.pose(s,e,b)
-		"hunt","carry","chain":Chase.pose(s,e,b)
-		_:Duets.pose(s,e,b)
+	ACTS[e.kind].pose(s,e,b)
 
 func backdrop(s) -> void:
 	for e in events:
@@ -404,7 +254,7 @@ func backdrop(s) -> void:
 
 func draw(s) -> void:
 	for e in events:
-		if e.age>0. and ACTS.has(e.kind):ACTS[e.kind].draw(s,e)
+		if e.age>0. and ACTS[e.kind] not in [Meals,Chase,Duets]:ACTS[e.kind].draw(s,e)
 
 func move(s,b,x:float,floor_y:float,speed:float,dt:float) -> void:
 	if b.motion>0. or dt<=0.:return

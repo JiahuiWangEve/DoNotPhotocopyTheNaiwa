@@ -3,12 +3,7 @@ extends RefCounted
 ## pointer, saved roster, or discovery signals participate in playback.
 const Social=preload("res://scripts/social.gd")
 const Model=preload("res://scripts/model.gd")
-const MIN_CAST:={
-	"belt":1,"caught":1,"brake":1,"flop":1,"online":1,"giggles":1,
-	"chain":3,"buffet":3,"shell":3,"dad":3,"think":4,"missing":3,
-	"foodchain":5,"overload":3,"march":4,"storm":4,"miracle":4,
-	"jailbreak":3,"pileup":3,"photobomb":3
-}
+static var MIN_CAST:=Social.Catalog.minimum
 
 static func supported(kind:String,ids:Array) -> bool:
 	if kind not in Social.TITLES or ids.size()<MIN_CAST.get(kind,2) or ids.size()>Model.MAX_ROAM_CAST:return false

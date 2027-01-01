@@ -32,7 +32,9 @@ func _run() -> void:
 	stage.set_process(false)
 	var atlas = load("res://scripts/atlas.gd").new()
 	atlas.setup()
-	assert(atlas.pets.size() == 19)
+	assert(atlas.pets.size() == 20)
+	stage.expressions=atlas.expressions
+	stage._rng.seed=182
 	for id in atlas.pets.size():
 		print("Actor ", id, " dimensions ", atlas.pets[id].get_size())
 	stage.setup(atlas.pets, atlas.props, atlas.printer, ThemeDB.fallback_font)
@@ -84,7 +86,7 @@ func _run() -> void:
 		await process_frame
 		_sim(90)
 		assert(not b.box.has_area() == false)
-	print("19 tap responses and 12 prop interactions OK")
+	print("20 tap responses and 12 prop interactions OK")
 	stage.sync_cast([0,2,7,17,5,12,10,9],[0,2,6,7])
 	for k in 20:
 		stage.replay(k)

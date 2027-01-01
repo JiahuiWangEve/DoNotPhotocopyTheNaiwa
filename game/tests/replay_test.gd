@@ -223,6 +223,7 @@ func _run() -> void:
 	# Legacy album entries have no ending field. JSON numbers may be floats.
 	var old:Dictionary=JSON.parse_string('{"encounter":"snack","actors":[5,7]}')
 	for repeat in 2:_play(old.encounter,old.actors)
+	for problem in Social.Catalog.validate(load("res://scripts/model.gd").ACTIVE):_check(false,problem)
 	for kind in Social.TITLES:_check(kind in coverage,"unplayed "+kind)
 	_check(coverage.size()==Social.TITLES.size(),"unexpected playback title")
 	_stories()

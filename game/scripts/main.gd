@@ -35,7 +35,7 @@ var screen_refresh := 0.
 var desktop_stage:Stage
 var _was_topmost:=false
 var _release_pending:=false
-const ROAM := 3
+const ROAM := preload("res://scripts/scene_rules.gd").ROAM
 
 func _ready():
 	if updater.install_requested():
@@ -49,9 +49,7 @@ func _ready():
 	get_tree().auto_accept_quit = false
 	get_viewport().transparent_bg = true
 	get_window().title = "Milkyfrog · 请勿复印奶蛙"
-	helper=OS.get_executable_path().get_base_dir().path_join("MilkyDesk.exe")
-	if OS.has_feature("editor"):
-		helper=ProjectSettings.globalize_path("res://../dist/MilkyDesk.exe").simplify_path()
+	helper=DesktopService.helper_path()
 	if not testing and not _single():
 		shutting_down=true
 		get_tree().quit()
@@ -69,10 +67,10 @@ func _ready():
 	cfg.merge({"scale":100,"space":1,"limit":5,"screen":maxi(0,DisplayServer.get_primary_screen()),"mute":false,"fullscreen":true,"quiet":true,"newpet":true,"cast":[0,9],"album":[],"stories":[],"panel":true,"x":1.0,"y":1.0})
 	for k in ["scale","space","limit","screen"]: cfg[k]=int(cfg[k])
 	cfg.scale=clampi(cfg.scale,ZOOM_STEPS.front(),ZOOM_STEPS.back())
-	if cfg.space not in [0,1,ROAM]: cfg.space=1
+	if cfg.space not in model.SPACES:cfg.space=model.Scenes.CORNER
 	cfg.merge({"limits":{"0":cfg.limit,"1":cfg.limit,"3":model.DEFAULT_ROAM_LIMIT},"hide_ui":false})
 	cfg.limit=clampi(int(cfg.limits[str(cfg.space)]),1,model.cast_limit_for(cfg.space))
-	if d.playground_owned and not cfg.has("play_limit"):cfg.play_limit=mini(model.MAX_PLAY_CAST,cfg.limit)
+	if d.playground_owned:model.Scenes.ensure_play_limit(cfg)
 	cfg.screen=clampi(cfg.screen,0,maxi(0,DisplayServer.get_screen_count()-1))
 	_restore_cast(offline)
 	show_panel=cfg.panel
@@ -106,7 +104,7 @@ func _ready():
 		toast(tx("更新未完成，已恢复原版。","Update failed. Previous version restored."),6.)
 	elif "--milkyfrog-updated" in OS.get_cmdline_user_args():
 		update_status="updated"
-	if not testing and profile=="user://" and not OS.has_feature("editor") and not has_meta("external_test"):
+	if _production():
 		if "--offline-start" not in OS.get_cmdline_user_args():_check_release.call_deferred(true)
 	if testing and not has_meta("external_test"): _verify.call_deferred()
 
@@ -146,16 +144,11 @@ func _window_layer():
 	if behind:_touch_file("desktop.flag")
 	else:_remove("desktop.flag")
 
-func _startup_command(command:String) -> int:
-	# Never read or change login items from a development build, probe or test profile.
-	if testing or profile!="user://" or OS.has_feature("editor") or has_meta("external_test"):
-		return Startup.UNAVAILABLE
-	if OS.get_name()!="Windows" or DisplayServer.get_name()=="headless":
-		return Startup.UNAVAILABLE
-	if not FileAccess.file_exists(helper) or OS.get_executable_path().get_file().to_lower()!="milkyfrog.exe":
-		return Startup.FAILED
-	var result:=OS.execute(helper,["startup",command])
-	return result if result in [Startup.ON,Startup.OFF,Startup.MOVED,Startup.CONFLICT] else Startup.FAILED
+func _production()->bool:
+	return not testing and profile=="user://" and not OS.has_feature("editor") and not has_meta("external_test")
+
+func _startup_command(command:String)->int:
+	return DesktopService.startup(helper,command,_production())
 
 func _startup_clicked(update_path:bool):
 	if not show_panel or page!=6:return
@@ -253,61 +246,13 @@ func _make_stage(masks:Dictionary={}) -> Stage:
 	scene.encounter.connect(_encounter)
 	return scene
 
+const PlaygroundSession=preload("res://scripts/playground_session.gd")
+
 func _enter_playground():
-	if playground or not d.playground_owned:return
-	_stop_replay()
-	drag_window=false
-	step_hold=""
-	note_time=0.
-	playground=true
-	play_tab_time=6.
-	play_shelf=false
-	play_item=-1
-	show_panel=false
-	desktop_stage=stage
-	desktop_stage.hide()
-	desktop_stage.process_mode=Node.PROCESS_MODE_DISABLED
-	stage=_make_stage(desktop_stage._alpha_cache)
-	var win:=get_window()
-	_was_topmost=win.always_on_top
-	_flag()
-	_window_layer()
-	_update_pointer()
-	win.always_on_top=false
-	win.current_screen=cfg.screen
-	win.mode=Window.MODE_FULLSCREEN
-	_layout()
-	_sync_cast()
-	win.grab_focus()
-	_update_pointer()
-	Input.set_default_cursor_shape(Input.CURSOR_ARROW)
+	PlaygroundSession.enter(self)
 
 func _leave_playground():
-	if not playground:return
-	if stage.drag_prop_active:_save_layout()
-	play_item=-1
-	play_shelf=false
-	play_tab_time=0.
-	hits.clear()
-	stage.hide()
-	stage.process_mode=Node.PROCESS_MODE_DISABLED
-	stage.queue_free()
-	stage=desktop_stage
-	desktop_stage=null
-	stage.process_mode=Node.PROCESS_MODE_INHERIT
-	stage.show()
-	playground=false
-	show_panel=cfg.panel
-	if show_panel and page==4:_load_photo()
-	note_time=0.
-	var win:=get_window()
-	win.mode=Window.MODE_WINDOWED
-	win.always_on_top=_was_topmost
-	_layout()
-	_sync_cast()
-	_flag()
-	_window_layer()
-	_update_pointer()
+	PlaygroundSession.leave(self)
 
 func _play_input_block()->Rect2:
 	# The stage gets input before its parent. A pending drop must never
@@ -566,7 +511,7 @@ func _swap_trait(id:int,target:int,source:=-1)->bool:
 
 func _change_cast(id:int,adding:bool,trait_id:=-1):
 	if not model.has_trait(id,maxi(0,trait_id)): return
-	var active:Array=cfg.cast.slice(0,cfg.limit)
+	var active:Array=active_cast()
 	if adding:
 		var chosen:=maxi(0,trait_id)
 		var full:bool=active.size()>=cfg.limit
@@ -635,14 +580,13 @@ func _sync_cast():
 	while cfg.cast.size()>model.MAX_ROAM_CAST: cfg.cast.pop_back()
 	if cfg.cast.is_empty(): cfg.cast.append(0)
 	_align_traits()
-	var cap:=scene_limit(-1) if playground else int(cfg.limit)
+	var current:Array=model.Scenes.visible(cfg,playground)
 	_credit_company()
 	_company_ids.clear()
-	var current:Array=cfg.cast.slice(0,cap)
 	for member in current:
 		var key:=str(member)
 		if not _company_ids.has(key):_company_ids.append(key)
-	stage.sync_cast(current,cfg.playground_layout.placed if playground else d.placed,cfg.cast_traits.slice(0,cap))
+	stage.sync_cast(current,cfg.playground_layout.placed if playground else d.placed,cfg.cast_traits.slice(0,current.size()))
 
 func _save_layout():
 	if not testing and not shutting_down: model.save()
@@ -1319,16 +1263,7 @@ func _step(id:String,shift:=false):
 	if k in ["cap0","cap1","cap3","cap_play"]:
 		if not show_panel or page!=3 or shop_tab!=Shop.SCENES:return
 		var target:=-1 if k=="cap_play" else int(k.right(1))
-		if not (d.playground_owned if target==-1 else model.has_space(target)):return
-		if shift and target in [-1,0,ROAM]:n*=5
-		var maximum:int=model.cast_limit_for(target)
-		var value:=clampi(scene_limit(target)+n,1,maximum)
-		if target==-1:cfg.play_limit=value
-		else:
-			cfg.limits[str(target)]=value
-			if target==cfg.space:
-				cfg.limit=value
-				_sync_cast()
+		if model.adjust_capacity(target,n,shift):_sync_cast()
 	elif k in ["focus_min","short_min","long_min"]: d[k]=clampi(d[k]+n,1,240)
 	else:
 		match k:
@@ -1355,7 +1290,7 @@ func _check_release(automatic:bool):
 	if not updater._state.is_empty() or release_open:return
 	var result:="unsupported"
 	if not automatic:update_status=""
-	if not testing and profile=="user://" and not OS.has_feature("editor") and not has_meta("external_test"):
+	if _production():
 		result=await updater.check_release(self)
 	if shutting_down or result=="busy":return
 	_release_checked(result,automatic)
@@ -1410,7 +1345,7 @@ func _release_action(id:String):
 			hits.erase("release_install")
 			queue_redraw()
 			var result:="unsupported"
-			if not testing and profile=="user://" and not OS.has_feature("editor") and not has_meta("external_test"):
+			if _production():
 				if not model.save():result="save"
 				else:result=await updater.accept_release(self,tray_pid)
 			if shutting_down:return
@@ -1650,7 +1585,7 @@ func _activate(id:String,shift:=false):
 	elif id=="tool_playground":
 		if not show_panel or page!=3 or shop_tab!=Shop.SCENES:return
 		if d.playground_owned or model.unlock("playground"):
-			if not cfg.has("play_limit"):cfg.play_limit=mini(model.MAX_PLAY_CAST,cfg.limit)
+			model.Scenes.ensure_play_limit(cfg)
 			_enter_playground()
 		else:toast(tx("还差 %d 枚奶币","Need %d more coins")%(model.PLAYGROUND_COST-d.coins))
 	elif id in ["tool_focus","tool_album"]:

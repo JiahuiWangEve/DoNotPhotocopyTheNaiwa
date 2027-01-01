@@ -16,34 +16,34 @@ func _check(ok:bool, reason:String) -> void:
 		if failures < 8: printerr("FLOCK FAIL ", reason)
 		failures += 1
 
-func _populate(screen:Vector2i, ids:Array) -> bool:
+func _populate(screen:Vector2i, ids:Array, count:int=LIMIT) -> bool:
 	stage.reset_session()
 	stage._rng.seed = 182
 	stage.configure(screen.x, screen.y, "zh", false, false, 0, 0., true)
 	stage.sync_cast(ids, [])
 	var pets:Array = stage._buddies
-	_check(pets.size() == LIMIT, "expected %d roaming pets, got %d" % [LIMIT, pets.size()])
-	if pets.size() != LIMIT: return false
+	_check(pets.size() == count, "expected %d roaming pets, got %d" % [count, pets.size()])
+	if pets.size() != count: return false
 	var instances := {}
 	var moods := {}
 	for pet in pets:
 		instances[pet] = true
 		moods[pet.mood] = true
-	_check(instances.size() == LIMIT and moods.size() == LIMIT, "every copy needs its own body and mood")
+	_check(instances.size() == count and moods.size() == count, "every copy needs its own body and mood")
 	return true
 
-func _chain() -> void:
+func _chain(count:int) -> void:
 	# The last three identical eggs are isolated from the rest of the flock.
 	var eggs := []
-	eggs.resize(LIMIT + 1)
+	eggs.resize(count + 1 if count==LIMIT else count)
 	eggs.fill(2)
-	if not _populate(Vector2i(1920, 1080), eggs): return
+	if not _populate(Vector2i(1920, 1080), eggs, count): return
 	var pets:Array = stage._buddies
-	for i in LIMIT:
+	for i in count:
 		var egg = pets[i]
 		var p := Vector2(90 + 130*(i%10), 180 + 125*floori(i/10.))
-		if i >= LIMIT-3:
-			p = Vector2(1430 + 95*(i-(LIMIT-3)), 540)
+		if i >= count-3:
+			p = Vector2(1430 + 95*(i-(count-3)), 540)
 		egg.x = p.x
 		egg.target = p.x
 		egg.floor_y = p.y
@@ -109,7 +109,7 @@ func _run() -> void:
 	stage.setup(atlas.pets, atlas.props, atlas.printer, ThemeDB.fallback_font)
 	stage.silent = true
 	await process_frame
-	_chain()
+	for n in [63,64,65,LIMIT]: _chain(n)
 	_sample(Vector2i(1280, 720))
 	_sample(Vector2i(1920, 1080))
 	print("FLOCK failures: ", failures)
