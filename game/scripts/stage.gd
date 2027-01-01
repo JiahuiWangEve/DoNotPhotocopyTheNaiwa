@@ -2186,7 +2186,14 @@ func _resolve_contacts(dt:float)->void:
 		_next_index.resize(count+1)
 	# Leave room for a correction to travel down a packed row and back
 	# from the edge. Unobstructed rows still stop after the first pass.
+	# An overfilled 2D crowd can push the same bodies back and forth for
+	# hundreds of passes. Bound repeated corrections per substep only in
+	# that case. Finish each sweep, then let the next substep relax the pile.
+	# A travelling chain (few contacts per pass) keeps the full budget.
+	var resolved:=0
+	var dense_roam:=_roam and count>=60
 	for iteration in maxi(8, bodies.size()*2):
+		if dense_roam and iteration>=8 and resolved>=count*2:break
 		var changed:=false
 		_next_dirty.fill(0)
 		# Preserve original sorted pair order. For an unchanged row jump
@@ -2215,6 +2222,7 @@ func _resolve_contacts(dt:float)->void:
 				if _passing(a,b): continue
 				var contact:=_alpha_contact(a,b)
 				if contact.x<=0: continue
+				resolved+=1
 				_contact_moods(a,b,contacts)
 				for soft in [a,b]:
 					# Gentle placement has no incoming velocity. Let the soft
