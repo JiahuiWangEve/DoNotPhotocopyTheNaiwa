@@ -203,6 +203,29 @@ func _run() -> void:
 			game._goto(3)
 			await _settle()
 			await _click("shop_scenes")
+	# Switch the independent playground cap without granting extra desktop slots.
+	game.cfg.play_limit=30
+	game._activate("cap_play+",true)
+	_check(game.cfg.play_limit==35,"previous maximum is adjustable")
+	game.cfg.play_limit=99
+	await _settle()
+	await _click("cap_play+")
+	game._activate("cap_play+",true)
+	_check(game.cfg.play_limit==100 and game.cfg.limit==8,"playground cap, independent of desktop")
+	game.cfg.cast=[]
+	for i in 100:
+		game.cfg.cast.append(0)
+	game.d.counts[0]=100
+	game._sync_cast()
+	await _click("tool_playground")
+	await _settle()
+	_check(game.playground and game.stage._buddies.size()==100,"100 members enter playground")
+	_check(game.model.save(),"save 100")
+	var saved=load("res://scripts/model.gd").new()
+	saved.setup(save)
+	_check(saved.data.ui.play_limit==100 and saved.data.ui.cast.size()==100,"restore 100")
+	await _exit_play(true)
+	_check(game.stage._buddies.size()==8 and game.cfg.cast.size()==100,"desktop keeps its own cap")
 	game.queue_free()
 	await process_frame
 	for suffix in ["",".new",".bak"]:

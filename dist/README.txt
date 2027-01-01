@@ -1,5 +1,5 @@
 Milkyfrog   /   Please Don't Photocopy Milkyfrog
-Windows x64, version 1.12.1
+Windows x64, version 1.12.2
 
 Extract the entire archive and open Milkyfrog.exe. Keep MilkyDesk.exe beside it for click-through in empty areas, the system tray and the startup shortcut. No installation or internet connection is needed. Choose EN at the bottom of the sidebar for English.
 
@@ -65,7 +65,7 @@ Each desktop scene remembers its furniture, positions and pet limit. Purchases a
 
 Open Settings to adjust pet size or switch monitors. More settings lets you restore the default window layout, mute sounds, decide whether new pets appear automatically and use Quiet while focusing after unlocking Focus.
 
-Playground follows the same roster and has its own limit of up to 30 pets. Use its card in Shop → Scenes. Hold Shift to adjust the limit by five at a time.
+Playground follows the same roster and has its own limit of up to 100 pets. Use its card in Shop → Scenes. Hold Shift to adjust the limit by five at a time.
 
 Turn on Hide UI and fold the panel to hide the dock. You can still click and drag furniture. Right-click a pet or double-click the tray icon to reopen the panel. Esc goes back or folds the panel. Ctrl + Alt + F9 hides or restores the entire game.
 
