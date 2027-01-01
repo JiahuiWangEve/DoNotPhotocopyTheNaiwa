@@ -1,4 +1,4 @@
-请勿复印奶蛙   /   Milkyfrog    1.12.2
+请勿复印奶蛙   /   Milkyfrog    1.13.0
 Windows 64 位 · 离线桌面游戏 · 免费版
 
 完整解压后双击 Milkyfrog.exe。请把 MilkyDesk.exe 留在同一目录，空白处鼠标穿透、托盘和开机自启动都需要它。无需安装 Godot，无需联网。

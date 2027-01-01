@@ -66,7 +66,7 @@ func run():
 			print("cycle=",cycle," clock=",game.stage._clock," staticMB=",OS.get_static_memory_usage()/1048576," nodes=",get_node_count()," queue=",game._pending_photos.size())
 		check(game.stage._clock==clock and game._pending_photos.is_empty(),"no invisible simulation or photos")
 		check(game.d.total==jobs+1 and game.d.coins>=coins+1+game.model.REPEAT_COINS,"printing and passive coins")
-		check(game.d.rounds==cycle+1 and game.d.phase=="idle","timer finished")
+		check(game.d.rounds==cycle+1 and game.d.phase=="extra" and game.d.remaining>0.,"focus counts overtime after the bell")
 		var saved:Dictionary=game.model._read(save)
 		print("stored rounds=",saved.get("rounds")," total=",saved.get("total")," save clock=",game.save_time)
 		check(saved.get("rounds")==cycle+1 and saved.get("total")==jobs+1,"saved progress")
